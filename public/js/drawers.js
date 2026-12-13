@@ -734,31 +734,71 @@ export function renderAnalyticsDrawer() {
     }
   }
 
-  // 12-Month Forecast Bar Chart
+  // 12-Month Forecast Bar Chart (Swiss Horizontal Bar Schedule)
   const chartEl = document.getElementById('analytics-forecast-chart');
   if (chartEl) {
     const forecast = Array.isArray(summary?.forecast12Months) ? summary.forecast12Months : [];
-    const maxVal = Math.max(1, ...forecast.map((f) => Number(f.total) || 0));
+    const maxVal = Math.max(0, ...forecast.map((f) => Number(f.total) || 0));
+    const scaleMax = maxVal > 0 ? maxVal : 1;
+    const total12m = forecast.reduce((acc, f) => acc + (Number(f.total) || 0), 0);
+    const count12m = forecast.reduce((acc, f) => acc + (Number(f.count) || 0), 0);
+    let peakItem = null;
+    for (const item of forecast) {
+      const val = Number(item.total) || 0;
+      if (val > 0 && (!peakItem || val > Number(peakItem.total))) {
+        peakItem = item;
+      }
+    }
+
     if (forecast.length === 0) {
-      chartEl.innerHTML = '<p class="field-hint">暂无预测数据。</p>';
+      chartEl.innerHTML = '<p class="field-hint" style="padding: 12px;">暂无预测数据。</p>';
     } else {
-      chartEl.innerHTML = forecast
+      const summaryHtml = `
+        <div class="forecast-summary">
+          <div class="forecast-stat">
+            <span class="forecast-stat-label">12个月累计</span>
+            <strong class="forecast-stat-val">${escapeHtml(formatMoney(total12m, base))}</strong>
+            <span class="forecast-stat-sub">${count12m}笔</span>
+          </div>
+          <div class="forecast-stat forecast-stat--right">
+            <span class="forecast-stat-label">单月峰值</span>
+            <strong class="forecast-stat-val">${peakItem ? escapeHtml(formatMoney(peakItem.total, base)) : '—'}</strong>
+            <span class="forecast-stat-sub">${peakItem ? escapeHtml(peakItem.label) : '无待付'}</span>
+          </div>
+        </div>
+      `;
+
+      const rowsHtml = forecast
         .map((item, idx) => {
           const val = Number(item.total) || 0;
-          const pct = val > 0 ? Math.max(4, Math.round((val / maxVal) * 100)) : 0;
-          const mLabel = `${String(item.month).padStart(2, '0')}月`;
-          const valLabel = val > 0 ? formatMoney(val, base, { compact: true }) : '-';
+          const count = Number(item.count) || 0;
+          const isCurrent = idx === 0;
+          const pct = val > 0 ? Math.max(3, Math.round((val / scaleMax) * 100)) : 0;
+          const ymLabel = `${item.year}.${String(item.month).padStart(2, '0')}`;
+          const valLabel = val > 0 ? formatMoney(val, base) : '—';
+          const countLabel = count > 0 ? `${count}笔` : '';
+
+          const rowClasses = ['forecast-row'];
+          if (isCurrent) rowClasses.push('forecast-row--current');
+          if (val === 0) rowClasses.push('forecast-row--empty');
+
+          const barClasses = ['forecast-bar'];
+          if (isCurrent) barClasses.push('forecast-bar--current');
+
           return `
-            <div class="forecast-col" title="${escapeHtml(`${item.label}: ${formatMoney(val, base)} (${item.count}笔)`)}">
-              <span class="forecast-val">${escapeHtml(valLabel)}</span>
+            <div class="${rowClasses.join(' ')}" title="${escapeHtml(`${item.label}: ${formatMoney(val, base)} (${count}笔)`)}">
+              <span class="forecast-month">${escapeHtml(ymLabel)}</span>
               <div class="forecast-bar-wrap">
-                <div class="forecast-bar ${idx === 0 ? 'forecast-bar--current' : ''}" style="height:${pct}%"></div>
+                <div class="${barClasses.join(' ')}" style="width:${pct}%"></div>
               </div>
-              <span class="forecast-month">${escapeHtml(mLabel)}</span>
+              <span class="forecast-count">${escapeHtml(countLabel)}</span>
+              <span class="forecast-val">${escapeHtml(valLabel)}</span>
             </div>
           `;
         })
         .join('');
+
+      chartEl.innerHTML = `${summaryHtml}<div class="forecast-list">${rowsHtml}</div>`;
     }
   }
 
