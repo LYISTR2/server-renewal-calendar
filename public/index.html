@@ -331,14 +331,6 @@
           </div>
         </div>
 
-        <div class="cal-css-shortcut-box" id="cal-css-shortcut-box" hidden>
-          <div>
-            <strong>此日历专属 CSS</strong>
-            <p class="field-hint">可在自定义 CSS 工作室中为该日历单独覆写配色与网格样式。</p>
-          </div>
-          <button type="button" class="btn btn-outline btn-sm" id="btn-open-cal-css">打开样式编辑</button>
-        </div>
-
         <footer class="panel-footer">
           <button type="button" class="btn btn-danger-outline" id="btn-delete-calendar" hidden>删除日历表</button>
           <div class="panel-footer-right">
@@ -386,12 +378,7 @@
     </header>
 
     <div class="drawer-scroll">
-      <!-- Scope Switcher: Global vs Active Calendar -->
-      <div class="seg-tabs" id="css-scope-tabs" role="tablist">
-        <button type="button" class="seg-tab seg-tab--active" id="css-scope-global" data-scope="global">全局 CSS</button>
-        <button type="button" class="seg-tab" id="css-scope-calendar" data-scope="calendar">当前日历专属 CSS</button>
-      </div>
-      <p class="field-hint" id="css-scope-hint">修改即刻实时预览于左侧日历，点击「保存样式」后持久化到数据库。</p>
+      <p class="field-hint" id="css-scope-hint">修改样式即刻实时预览于左侧日历，点击「保存样式」后持久化。</p>
 
       <!-- Curated Presets -->
       <div class="drawer-section" id="css-presets-section">
@@ -405,8 +392,14 @@
       <!-- Live CSS Editor -->
       <div class="drawer-section">
         <div class="section-heading">
-          <label for="css-editor" id="css-editor-label">自定义 CSS 代码 (实时生效)</label>
+          <label for="css-editor" id="css-editor-label">自定义 CSS 代码 (实时预览)</label>
           <div class="inline-actions">
+            <a
+              class="btn-link"
+              href="https://github.com/LYISTR2/server-renewal-calendar/blob/main/docs/CUSTOM_CSS.md"
+              target="_blank"
+              rel="noopener noreferrer"
+            >写法说明 ↗</a>
             <button type="button" class="btn-link" id="btn-css-import">导入 .css</button>
             <button type="button" class="btn-link" id="btn-css-export">导出 .css</button>
             <input type="file" id="input-css-file" accept=".css,text/css,text/plain" hidden />
@@ -422,69 +415,10 @@
           spellcheck="false"
           autocomplete="off"
           autocapitalize="off"
-          rows="13"
+          rows="17"
           placeholder="/* 示例：修改变量或选择器即可实时生效，或点上方「插入示例模板」 */&#10;:root {&#10;  --accent: #0047AB;&#10;  --radius: 6px;&#10;}"
         ></textarea>
       </div>
-
-      <!-- Click-to-Append Common CSS Snippets -->
-      <details class="css-reference" id="css-snippets-box" open>
-        <summary>常用样式片段库（点击追加到编辑器并预览）</summary>
-        <div class="css-ref-body">
-          <div class="snippet-grid" id="css-snippet-chips"></div>
-        </div>
-      </details>
-
-      <!-- AI Theme Generator Prompt (DStatus-style) -->
-      <details class="css-reference" id="css-ai-prompt-box">
-        <summary>用 AI 生成自定义样式（复制提示词发给任意 AI）</summary>
-        <div class="css-ref-body">
-          <p class="css-ref-note">
-            复制下方完整提示词，在最后一行写上你想要的风格发给任意 AI（ChatGPT / Claude / Gemini 等），即可直接生成兼容本系统所有变量和选择器的 CSS 代码。
-          </p>
-          <div class="css-ai-actions">
-            <button type="button" class="btn btn-primary btn-sm" id="btn-css-copy-ai-prompt-2">一键复制完整 AI 提示词</button>
-            <a
-              class="css-ref-doc-link"
-              href="https://github.com/LYISTR2/server-renewal-calendar/blob/main/docs/CUSTOM_CSS.md"
-              target="_blank"
-              rel="noopener noreferrer"
-            >完整文档 &amp; 更多范例 ↗</a>
-          </div>
-          <pre class="css-ai-pre" id="css-ai-prompt-preview"></pre>
-        </div>
-      </details>
-
-      <!-- Collapsible CSS Variables & Class Reference -->
-      <details class="css-reference" id="css-reference">
-        <summary>CSS 变量、选择器与禁区速查表（点击芯片插入）</summary>
-        <div class="css-ref-body">
-          <div class="css-ref-guide">
-            <p class="css-ref-note">
-              <strong>加载顺序：</strong>默认瑞士白 → <code>全局 CSS</code> → <code>当前日历专属 CSS</code>（后者覆盖前者）。推荐先在 <code>:root { ... }</code> 改变量，再用区域选择器微调局部。
-            </p>
-            <ul class="css-ref-tips">
-              <li><code>.cal-grid</code> 通过 <code>gap</code> + <code>--border-grid</code> 绘制网格线，改粗细可设 <code>.cal-grid { gap: 2px; }</code></li>
-              <li>每张票据自带 <code>var(--cal-color)</code>，每个标签自带 <code>var(--tab-color)</code></li>
-              <li><strong>禁止覆盖：</strong><code>[hidden]</code>、<code>.app-shell.is-css-studio-open</code> 让位边距、<code>.drawer-backdrop</code> / <code>.modal-backdrop</code> 层级，勿用 <code>display: none</code> 隐藏结构按钮</li>
-            </ul>
-            <a
-              class="css-ref-doc-link"
-              href="https://github.com/LYISTR2/server-renewal-calendar/blob/main/docs/CUSTOM_CSS.md"
-              target="_blank"
-              rel="noopener noreferrer"
-            >查看完整《自定义 CSS 主题编写指南》↗</a>
-          </div>
-          <div class="css-ref-group">
-            <span class="css-ref-title">:root 设计变量</span>
-            <div class="token-chips" id="css-var-chips"></div>
-          </div>
-          <div class="css-ref-group">
-            <span class="css-ref-title">核心语义类名</span>
-            <div class="token-chips" id="css-class-chips"></div>
-          </div>
-        </div>
-      </details>
     </div>
 
     <footer class="panel-footer">

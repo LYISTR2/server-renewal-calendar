@@ -26,10 +26,7 @@ import {
 import {
   CSS_PRESETS,
   getPresetById,
-  CSS_VARIABLES_REF,
-  CSS_SELECTORS_REF,
   CSS_STARTER_TEMPLATE,
-  CSS_SNIPPETS_LIBRARY,
   CSS_AI_PROMPT
 } from '../css/presets.js';
 
@@ -252,7 +249,6 @@ export function openCalendarModal(calendarId = null) {
   const cal = calendarId ? getCalendarById(calendarId) : null;
   const titleEl = document.getElementById('calendar-modal-title');
   const deleteBtn = document.getElementById('btn-delete-calendar');
-  const cssBox = document.getElementById('cal-css-shortcut-box');
 
   document.getElementById('cal-edit-id').value = cal ? cal.id : '';
   document.getElementById('cal-edit-name').value = cal ? cal.name || '' : '';
@@ -261,7 +257,6 @@ export function openCalendarModal(calendarId = null) {
 
   if (titleEl) titleEl.textContent = cal ? `编辑日历表 · ${cal.name}` : '新建续费日历表';
   if (deleteBtn) deleteBtn.hidden = !cal;
-  if (cssBox) cssBox.hidden = !cal;
 
   openOverlay('modal-calendar');
   window.setTimeout(() => document.getElementById('cal-edit-name')?.focus(), 30);
@@ -387,121 +382,21 @@ async function copyTextToClipboard(text) {
   }
 }
 
-function renderCssReferenceChips() {
-  const varsEl = document.getElementById('css-var-chips');
-  const clsEl = document.getElementById('css-class-chips');
-  const snippetsEl = document.getElementById('css-snippet-chips');
-  const aiPreviewEl = document.getElementById('css-ai-prompt-preview');
-
-  if (varsEl && !varsEl.dataset.rendered) {
-    varsEl.innerHTML = CSS_VARIABLES_REF.map(
-      (v) =>
-        `<button type="button" class="token-chip" data-insert-snippet="${escapeHtml(v.sample)}" title="${escapeHtml(v.desc)}">${escapeHtml(v.token)}</button>`
-    ).join('');
-    varsEl.dataset.rendered = '1';
-  }
-  if (clsEl && !clsEl.dataset.rendered) {
-    clsEl.innerHTML = CSS_SELECTORS_REF.map(
-      (s) =>
-        `<button type="button" class="token-chip" data-insert-snippet="${escapeHtml(s.snippet)}">${escapeHtml(s.selector)}</button>`
-    ).join('');
-    clsEl.dataset.rendered = '1';
-  }
-  if (snippetsEl && !snippetsEl.dataset.rendered) {
-    snippetsEl.innerHTML = CSS_SNIPPETS_LIBRARY.map(
-      (item) => `
-        <button type="button" class="snippet-chip" data-append-snippet="${escapeHtml(item.id)}" title="点击追加「${escapeHtml(item.title)}」到编辑器">
-          <span class="snippet-chip-title">+ ${escapeHtml(item.title)}</span>
-          <span class="snippet-chip-desc">${escapeHtml(item.desc)}</span>
-        </button>
-      `
-    ).join('');
-    snippetsEl.dataset.rendered = '1';
-  }
-  if (aiPreviewEl && !aiPreviewEl.dataset.rendered) {
-    aiPreviewEl.textContent = CSS_AI_PROMPT;
-    aiPreviewEl.dataset.rendered = '1';
-  }
-}
-
 function syncCssStudioUi() {
-  const activeCal = getActiveCalendar();
-  const globalTab = document.getElementById('css-scope-global');
-  const calTab = document.getElementById('css-scope-calendar');
-  const hintEl = document.getElementById('css-scope-hint');
-  const presetsSection = document.getElementById('css-presets-section');
   const editor = document.getElementById('css-editor');
-  const editorLabel = document.getElementById('css-editor-label');
-
-  if (!activeCal && state.cssDraft.scope === 'calendar') {
-    state.cssDraft.scope = 'global';
-  }
-
-  if (calTab) {
-    calTab.disabled = !activeCal;
-    calTab.textContent = activeCal ? `当前日历 (${activeCal.name})` : '当前日历专属 CSS';
-  }
-  if (globalTab) {
-    globalTab.classList.toggle('seg-tab--active', state.cssDraft.scope === 'global');
-  }
-  if (calTab) {
-    calTab.classList.toggle('seg-tab--active', state.cssDraft.scope === 'calendar');
-  }
-
-  if (state.cssDraft.scope === 'global') {
-    if (presetsSection) presetsSection.hidden = false;
-    if (editor) editor.value = state.cssDraft.globalCss;
-    if (editorLabel) editorLabel.textContent = '全局自定义 CSS (实时预览)';
-    if (hintEl) {
-      hintEl.textContent = activeCal
-        ? '修改全局样式即刻生效；也可切换右侧标签为当前日历编写专属覆写 CSS。'
-        : '修改全局样式即刻生效，点击「保存样式」持久化；选中特定日历表后还可编写单日历专属 CSS。';
-    }
-  } else {
-    if (presetsSection) presetsSection.hidden = true;
-    if (editor) editor.value = state.cssDraft.calendarCss;
-    if (editorLabel) editorLabel.textContent = `「${activeCal.name}」专属 CSS (实时预览)`;
-    if (hintEl) {
-      hintEl.textContent = `仅在切换到「${activeCal.name}」日历表时叠加注入，优先级高于全局 CSS。`;
-    }
-  }
-
+  if (editor) editor.value = state.cssDraft.globalCss;
   renderCssPresets();
 }
 
-export function openCssDrawer({ initialScope = 'global' } = {}) {
-  const activeCal = getActiveCalendar();
+export function openCssDrawer() {
   state.cssDraft = {
-    scope: initialScope === 'calendar' && activeCal ? 'calendar' : 'global',
+    scope: 'global',
     preset: state.appearance?.preset || 'swiss-white',
     globalCss: state.appearance?.globalCss || '',
-    calendarCss: activeCal?.custom_css || ''
+    calendarCss: ''
   };
-  renderCssReferenceChips();
   syncCssStudioUi();
   openOverlay('drawer-css');
-}
-
-function insertAtCursor(textarea, snippet) {
-  if (!textarea) return;
-  const start = textarea.selectionStart ?? textarea.value.length;
-  const end = textarea.selectionEnd ?? textarea.value.length;
-  const before = textarea.value.slice(0, start);
-  const after = textarea.value.slice(end);
-
-  let textToInsert = snippet;
-  if (snippet.startsWith('--') && !before.includes(':root')) {
-    textToInsert = `:root {\n  ${snippet}\n}\n`;
-  } else if (before.length > 0 && !before.endsWith('\n')) {
-    textToInsert = `\n${snippet}`;
-  }
-
-  textarea.value = before + textToInsert + after;
-  const nextPos = start + textToInsert.length;
-  textarea.selectionStart = nextPos;
-  textarea.selectionEnd = nextPos;
-  textarea.focus();
-  textarea.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
 /* ==========================================================================
@@ -1054,19 +949,11 @@ export function initDrawers(cb) {
       closeOverlay('modal-calendar');
       await callbacks.onRefreshAll();
       if (cssOpen) {
-        openCssDrawer({ initialScope: state.cssDraft.scope });
+        openCssDrawer();
       }
     } catch (err) {
       showToast(err.message, 'error');
     }
-  });
-
-  document.getElementById('btn-open-cal-css')?.addEventListener('click', async () => {
-    const id = document.getElementById('cal-edit-id').value.trim();
-    if (!id) return;
-    closeOverlay('modal-calendar');
-    await callbacks.onSelectCalendar(id);
-    openCssDrawer({ initialScope: 'calendar' });
   });
 
   document.getElementById('btn-delete-calendar')?.addEventListener('click', async () => {
@@ -1110,13 +997,6 @@ export function initDrawers(cb) {
   });
 
   // --- Custom CSS Studio Listeners ---
-  document.getElementById('css-scope-tabs')?.addEventListener('click', (e) => {
-    const tab = e.target.closest('[data-scope]');
-    if (!tab || tab.disabled) return;
-    state.cssDraft.scope = tab.getAttribute('data-scope');
-    syncCssStudioUi();
-  });
-
   document.getElementById('css-preset-grid')?.addEventListener('click', (e) => {
     const card = e.target.closest('[data-preset-id]');
     if (!card) return;
@@ -1127,24 +1007,18 @@ export function initDrawers(cb) {
     syncCssStudioUi();
     applyStylesToDom({
       globalCss: state.cssDraft.globalCss,
-      calendarCss: state.cssDraft.calendarCss,
       persistCache: false
     });
   });
 
   const cssEditor = document.getElementById('css-editor');
   cssEditor?.addEventListener('input', () => {
-    if (state.cssDraft.scope === 'global') {
-      state.cssDraft.globalCss = cssEditor.value;
-      const matched = CSS_PRESETS.find((p) => p.css.trim() === cssEditor.value.trim());
-      state.cssDraft.preset = matched ? matched.id : 'custom';
-      renderCssPresets();
-    } else {
-      state.cssDraft.calendarCss = cssEditor.value;
-    }
+    state.cssDraft.globalCss = cssEditor.value;
+    const matched = CSS_PRESETS.find((p) => p.css.trim() === cssEditor.value.trim());
+    state.cssDraft.preset = matched ? matched.id : 'custom';
+    renderCssPresets();
     applyStylesToDom({
       globalCss: state.cssDraft.globalCss,
-      calendarCss: state.cssDraft.calendarCss,
       persistCache: false
     });
   });
@@ -1161,44 +1035,21 @@ export function initDrawers(cb) {
     }
   });
 
-  document.getElementById('css-reference')?.addEventListener('click', (e) => {
-    const chip = e.target.closest('[data-insert-snippet]');
-    if (!chip) return;
-    insertAtCursor(cssEditor, chip.getAttribute('data-insert-snippet'));
-  });
-
   document.getElementById('btn-css-save')?.addEventListener('click', async () => {
     try {
-      if (state.cssDraft.scope === 'global') {
-        const res = await api.saveAppearance({
-          preset: state.cssDraft.preset,
-          globalCss: state.cssDraft.globalCss
-        });
-        state.appearance = {
-          preset: res?.preset || state.cssDraft.preset,
-          globalCss: res?.globalCss ?? state.cssDraft.globalCss
-        };
-        applyStylesToDom({
-          globalCss: state.appearance.globalCss,
-          persistCache: true
-        });
-        showToast('全局自定义 CSS 已保存', 'success');
-      } else {
-        const activeCal = getActiveCalendar();
-        if (!activeCal) return;
-        await api.updateCalendar(activeCal.id, {
-          name: activeCal.name,
-          description: activeCal.description || '',
-          color: activeCal.color || '#111111',
-          custom_css: state.cssDraft.calendarCss
-        });
-        activeCal.custom_css = state.cssDraft.calendarCss;
-        applyStylesToDom({
-          calendarCss: activeCal.custom_css,
-          persistCache: true
-        });
-        showToast(`「${activeCal.name}」专属 CSS 已保存`, 'success');
-      }
+      const res = await api.saveAppearance({
+        preset: state.cssDraft.preset,
+        globalCss: state.cssDraft.globalCss
+      });
+      state.appearance = {
+        preset: res?.preset || state.cssDraft.preset,
+        globalCss: res?.globalCss ?? state.cssDraft.globalCss
+      };
+      applyStylesToDom({
+        globalCss: state.appearance.globalCss,
+        persistCache: true
+      });
+      showToast('自定义 CSS 已保存', 'success');
     } catch (err) {
       showToast(`保存样式失败: ${err.message}`, 'error');
     }
@@ -1206,29 +1057,13 @@ export function initDrawers(cb) {
 
   document.getElementById('btn-css-reset')?.addEventListener('click', async () => {
     try {
-      if (state.cssDraft.scope === 'global') {
-        state.cssDraft.preset = 'swiss-white';
-        state.cssDraft.globalCss = '';
-        syncCssStudioUi();
-        await api.saveAppearance({ preset: 'swiss-white', globalCss: '' });
-        state.appearance = { preset: 'swiss-white', globalCss: '' };
-        applyStylesToDom({ globalCss: '', persistCache: true });
-        showToast('已恢复白色瑞士国际主义默认风格', 'success');
-      } else {
-        const activeCal = getActiveCalendar();
-        if (!activeCal) return;
-        state.cssDraft.calendarCss = '';
-        syncCssStudioUi();
-        await api.updateCalendar(activeCal.id, {
-          name: activeCal.name,
-          description: activeCal.description || '',
-          color: activeCal.color || '#111111',
-          custom_css: ''
-        });
-        activeCal.custom_css = '';
-        applyStylesToDom({ calendarCss: '', persistCache: true });
-        showToast(`已清空「${activeCal.name}」专属 CSS`, 'success');
-      }
+      state.cssDraft.preset = 'swiss-white';
+      state.cssDraft.globalCss = '';
+      syncCssStudioUi();
+      await api.saveAppearance({ preset: 'swiss-white', globalCss: '' });
+      state.appearance = { preset: 'swiss-white', globalCss: '' };
+      applyStylesToDom({ globalCss: '', persistCache: true });
+      showToast('已恢复白色瑞士国际主义默认风格', 'success');
     } catch (err) {
       showToast(err.message, 'error');
     }
@@ -1247,28 +1082,13 @@ export function initDrawers(cb) {
     showToast('已插入自定义 CSS 示例模板（可直接在下方改色实时预览）', 'success');
   });
 
-  const handleCopyAiPrompt = async () => {
+  document.getElementById('btn-css-copy-ai-prompt')?.addEventListener('click', async () => {
     try {
       await copyTextToClipboard(CSS_AI_PROMPT);
       showToast('已复制 AI 主题提示词，粘贴给任意 AI 并在末行描述风格即可生成 CSS', 'success');
     } catch (err) {
-      showToast(err.message || '复制失败，请展开下方「用 AI 生成自定义样式」手动复制', 'error');
+      showToast(err.message || '复制失败，可点右上角「写法说明」查看并复制', 'error');
     }
-  };
-  document.getElementById('btn-css-copy-ai-prompt')?.addEventListener('click', handleCopyAiPrompt);
-  document.getElementById('btn-css-copy-ai-prompt-2')?.addEventListener('click', handleCopyAiPrompt);
-
-  document.getElementById('css-snippet-chips')?.addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-append-snippet]');
-    if (!btn || !cssEditor) return;
-    const item = CSS_SNIPPETS_LIBRARY.find((s) => s.id === btn.dataset.appendSnippet);
-    if (!item) return;
-    const current = cssEditor.value;
-    const separator = current.trim().length > 0 ? '\n\n' : '';
-    cssEditor.value = `${current.replace(/\s+$/, '')}${separator}${item.code}\n`;
-    cssEditor.dispatchEvent(new Event('input', { bubbles: true }));
-    cssEditor.scrollTop = cssEditor.scrollHeight;
-    showToast(`已追加「${item.title}」片段（实时预览中，满意后点击保存样式）`, 'success');
   });
 
   document.getElementById('btn-css-import')?.addEventListener('click', () => {
