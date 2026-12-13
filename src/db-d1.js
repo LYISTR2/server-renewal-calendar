@@ -602,13 +602,41 @@ export function createD1Db(d1, env = {}) {
     return seedIfEmpty(todayStr);
   }
 
-  async function ensureInitialized(todayStr) {
+  async function clearAllData() {
+    const ts = nowIso();
+    await d1.batch([
+      stmt('DELETE FROM servers'),
+      stmt('DELETE FROM calendars'),
+      stmt('DELETE FROM notification_logs'),
+      buildSetSettingStmt('app_initialized', true, ts),
+    ]);
+    return { cleared: true, calendars: 0, servers: 0 };
+  }
+
+  async function ensureInitialized() {
     if (initializedD1.has(d1)) return;
 
     await d1.batch(SCHEMA_STATEMENTS.map((sql) => d1.prepare(sql)));
     const initialized = await getSetting('app_initialized', false);
     if (initialized !== true) {
-      await seedIfEmpty(todayStr);
+      const ts = nowIso();
+      const batchStmts = [];
+      const existingAppearance = await getSetting('appearance', null);
+      if (!existingAppearance) {
+        batchStmts.push(buildSetSettingStmt('appearance', { ...DEFAULT_APPEARANCE_CONFIG }, ts));
+      }
+      const existingFx = await getSetting('fx', null);
+      if (!existingFx) {
+        batchStmts.push(buildSetSettingStmt('fx', normalizeFxConfig(null), ts));
+      }
+      const existingTelegram = await getSetting('telegram', null);
+      if (!existingTelegram) {
+        batchStmts.push(
+          buildSetSettingStmt('telegram', { ...DEFAULT_TELEGRAM_CONFIG, apiBase: '' }, ts)
+        );
+      }
+      batchStmts.push(buildSetSettingStmt('app_initialized', true, ts));
+      await d1.batch(batchStmts);
     }
     initializedD1.add(d1);
   }
@@ -813,6 +841,7 @@ export function createD1Db(d1, env = {}) {
     ensureInitialized,
     seedIfEmpty,
     resetDemo,
+    clearAllData,
     listCalendars,
     getCalendar,
     createCalendar,

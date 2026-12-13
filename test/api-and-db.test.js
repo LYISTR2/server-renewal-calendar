@@ -479,6 +479,14 @@ describe('API & SQLite integration tests', () => {
       afterReset.json.calendars.find((c) => c.id === 'cal-imported'),
       undefined,
     );
+
+    // Clear all empties calendars, servers, and logs completely
+    const clearRes = await reqJson(srv.baseUrl, 'POST', '/api/data/clear', {});
+    assert.equal(clearRes.status, 200);
+    assert.equal(clearRes.json.cleared, true);
+    const afterClear = await reqJson(srv.baseUrl, 'GET', '/api/export');
+    assert.equal(afterClear.json.calendars.length, 0);
+    assert.equal(afterClear.json.servers.length, 0);
   });
 
   it('serves static files from public/ and blocks path traversal attacks', async () => {

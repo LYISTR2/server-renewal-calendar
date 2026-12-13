@@ -540,8 +540,39 @@ export function createDb(dbPath = process.env.DB_PATH || './data/renewals.db') {
     }
   }
 
-  function ensureInitialized(todayStr) {
-    return seedIfEmpty(todayStr);
+  function ensureInitialized() {
+    if (!getSetting('appearance', null)) {
+      setSetting('appearance', { ...DEFAULT_APPEARANCE_CONFIG });
+    }
+    if (!getSetting('fx', null)) {
+      setSetting('fx', normalizeFxConfig(null));
+    }
+    if (!getSetting('telegram', null)) {
+      setSetting('telegram', { ...DEFAULT_TELEGRAM_CONFIG, apiBase: '' });
+    }
+    if (getSetting('app_initialized', false) !== true) {
+      setSetting('app_initialized', true);
+    }
+    return {
+      seeded: false,
+      calendars: Number(raw.prepare('SELECT COUNT(*) AS count FROM calendars').get().count),
+      servers: Number(raw.prepare('SELECT COUNT(*) AS count FROM servers').get().count),
+    };
+  }
+
+  function clearAllData() {
+    raw.exec('BEGIN IMMEDIATE');
+    try {
+      raw.exec('DELETE FROM servers;');
+      raw.exec('DELETE FROM calendars;');
+      raw.exec('DELETE FROM notification_logs;');
+      setSetting('app_initialized', true);
+      raw.exec('COMMIT');
+    } catch (err) {
+      raw.exec('ROLLBACK');
+      throw err;
+    }
+    return { cleared: true, calendars: 0, servers: 0 };
   }
 
   function resetDemo(todayStr) {
@@ -728,6 +759,7 @@ export function createDb(dbPath = process.env.DB_PATH || './data/renewals.db') {
     ensureInitialized,
     seedIfEmpty,
     resetDemo,
+    clearAllData,
     listCalendars,
     getCalendar,
     createCalendar,

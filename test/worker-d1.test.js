@@ -322,19 +322,20 @@ describe('D1 async repository (createD1Db)', () => {
     d1.close();
   });
 
-  it('auto-initializes, seeds once, and NEVER re-seeds after user deletes all calendars', async () => {
+  it('auto-initializes clean empty state with default settings and never auto-seeds demo data', async () => {
     const db = createD1Db(d1, {});
     await db.ensureInitialized('2026-03-10');
 
-    const cals = await db.listCalendars();
-    const srvs = await db.listServers();
-    assert.equal(cals.length, 3);
-    assert.equal(srvs.length, 8);
+    assert.equal((await db.listCalendars()).length, 0);
+    assert.equal((await db.listServers()).length, 0);
+    assert.equal((await db.getAppearanceConfig()).preset, 'swiss-white');
+    assert.equal((await db.getFxConfig()).baseCurrency, 'CNY');
 
-    // Delete all calendars (cascade deletes servers)
-    for (const cal of cals) {
-      await db.deleteCalendar(cal.id);
-    }
+    // Create a user calendar then clear all data
+    await db.createCalendar({ name: 'My Servers', color: '#111111' });
+    assert.equal((await db.listCalendars()).length, 1);
+
+    await db.clearAllData();
     assert.equal((await db.listCalendars()).length, 0);
     assert.equal((await db.listServers()).length, 0);
 
@@ -344,7 +345,7 @@ describe('D1 async repository (createD1Db)', () => {
     assert.equal(
       (await db2.listCalendars()).length,
       0,
-      'must not re-seed demo data once app_initialized is set',
+      'must remain empty after initialization and clearAllData',
     );
   });
 
@@ -424,10 +425,10 @@ describe('D1 async repository (createD1Db)', () => {
     assert.equal(fxCfg.baseCurrency, 'USD');
     assert.equal(fxCfg.rates.USD, 7.2);
 
-    // Export / Import replace & merge / Reset demo
+    // Export / Import replace & merge / Clear all / Reset demo
     const exported = await db.exportAll();
-    assert.equal(exported.calendars.length, 3);
-    assert.equal(exported.servers.length, 8);
+    assert.equal(exported.calendars.length, 0);
+    assert.equal(exported.servers.length, 0);
 
     await db.importAll(
       {
@@ -472,6 +473,10 @@ describe('D1 async repository (createD1Db)', () => {
     await db.resetDemo('2026-03-10');
     assert.equal((await db.listCalendars()).length, 3);
     assert.equal((await db.listServers()).length, 8);
+
+    await db.clearAllData();
+    assert.equal((await db.listCalendars()).length, 0);
+    assert.equal((await db.listServers()).length, 0);
   });
 });
 
@@ -544,7 +549,7 @@ describe('Cloudflare Worker fetch() & scheduled() integration', () => {
     assert.equal(authStatusRes.status, 200);
     assert.deepEqual(await authStatusRes.json(), { enabled: false, authenticated: true });
 
-    // Bootstrap auto-initializes and seeds D1
+    // Bootstrap auto-initializes cleanly with zero pre-seeded demo data
     const bootRes = await worker.fetch(
       new Request('https://cal.example.com/api/bootstrap?year=2026&month=3&calendarId=all'),
       env,
@@ -552,8 +557,8 @@ describe('Cloudflare Worker fetch() & scheduled() integration', () => {
     );
     assert.equal(bootRes.status, 200);
     const boot = await bootRes.json();
-    assert.equal(boot.calendars.length, 3);
-    assert.equal(boot.servers.length, 8);
+    assert.equal(boot.calendars.length, 0);
+    assert.equal(boot.servers.length, 0);
 
     // Create calendar -> Create server -> Renew -> Save appearance CSS
     const createCalRes = await worker.fetch(

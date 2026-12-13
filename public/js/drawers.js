@@ -1350,11 +1350,12 @@ export function initDrawers(cb) {
     }
   });
 
-  document.getElementById('btn-reset-demo')?.addEventListener('click', async () => {
-    if (!window.confirm('确定要重置为默认演示数据吗？当前自定义服务器与日历表将被替换。')) return;
+  document.getElementById('btn-clear-all')?.addEventListener('click', async () => {
+    if (!window.confirm('确定要清空全部日历表、服务器记录与提醒日志吗？此操作不可恢复（建议先导出 JSON 备份）。')) return;
     try {
-      await api.resetDemo();
-      showToast('已重置为瑞士默认演示数据', 'success');
+      await api.clearAllData();
+      saveActiveCalendarId('all');
+      showToast('已清空全部日历与服务器数据', 'success');
       await callbacks.onRefreshAll();
       renderAnalyticsDrawer();
     } catch (err) {

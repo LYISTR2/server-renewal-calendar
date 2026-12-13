@@ -16,10 +16,12 @@ export function startServer(options = {}) {
   const ownsDb = !options.db;
   const db = options.db || createDb(options.dbPath || process.env.DB_PATH || './data/renewals.db');
 
-  if (options.seed !== false) {
+  if (options.seed === true) {
     const tg = db.getTelegramConfig(false);
     const today = getTodayInTimezone(tg.timezone || 'Asia/Shanghai');
     db.seedIfEmpty(today);
+  } else {
+    db.ensureInitialized();
   }
 
   const app = createApp(db, options);

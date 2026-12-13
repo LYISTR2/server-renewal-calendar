@@ -908,6 +908,12 @@ export async function handleApiRequest(request, options = {}) {
       return jsonResponse({ ok: true, ...result }, 200);
     }
 
+    if (pathname === '/api/data/clear') {
+      if (method !== 'POST') return jsonResponse({ error: 'Method Not Allowed' }, 405);
+      const result = await db.clearAllData();
+      return jsonResponse({ ok: true, ...result }, 200);
+    }
+
     if (pathname === '/api/demo/reset') {
       if (method !== 'POST') return jsonResponse({ error: 'Method Not Allowed' }, 405);
       const result = await db.resetDemo(await getToday());

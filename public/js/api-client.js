@@ -190,6 +190,10 @@ export const api = {
     });
   },
 
+  clearAllData() {
+    return request('/api/data/clear', { method: 'POST', body: {} });
+  },
+
   resetDemo() {
     return request('/api/demo/reset', { method: 'POST', body: {} });
   }
