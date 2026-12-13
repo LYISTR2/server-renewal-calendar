@@ -244,9 +244,18 @@ WantedBy=multi-user.target
 
 ---
 
-## 自定义 CSS 变量与核心类名参考
+## 自定义 CSS 主题编写说明
 
-点击右上角 **自定义 CSS** 即可实时编辑并预览样式，支持切换「全局 CSS」与「当前日历专属 CSS」。
+点击页面右上角 **「自定义 CSS」** 可打开右侧实时样式编辑器，支持 **全局 CSS** 与 **当前日历专属 CSS**（后者覆盖前者），支持一键导入/导出 `.css` 文件分享给他人。
+
+> **完整编写参考与 6 套可复制范例**（含 DOM 结构树、全部状态类名、`data-*` 属性钩子、暖纸风 / 圆角风 / 紧凑模式 / 外部字体 / 背景图 / 单日历警示风及排错指南）：
+> 👉 **[阅读完整《自定义 CSS 主题编写指南》(`docs/CUSTOM_CSS.md`)](docs/CUSTOM_CSS.md)**
+
+### 样式加载优先级
+
+```text
+默认瑞士白 (swiss-default.css)  →  全局 CSS (#user-global-css)  →  当前日历专属 CSS (#user-calendar-css)
+```
 
 ### 核心 CSS 变量 (`:root`)
 

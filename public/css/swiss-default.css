@@ -1518,6 +1518,51 @@ textarea {
   border-top: 1px solid var(--border-grid);
 }
 
+.css-ref-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border-grid);
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--ink-secondary);
+}
+
+.css-ref-note {
+  margin: 0;
+}
+
+.css-ref-guide code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 1px 4px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-grid);
+  color: var(--ink-primary);
+}
+
+.css-ref-tips {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.css-ref-doc-link {
+  display: inline-block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.css-ref-doc-link:hover {
+  text-decoration: underline;
+}
+
 .css-ref-title {
   display: block;
   font-size: 10.5px;

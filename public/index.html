@@ -427,6 +427,22 @@
       <details class="css-reference" id="css-reference">
         <summary>CSS 变量与类名速查表（点击芯片快速插入）</summary>
         <div class="css-ref-body">
+          <div class="css-ref-guide">
+            <p class="css-ref-note">
+              <strong>加载顺序：</strong>默认瑞士白 → <code>全局 CSS</code> → <code>当前日历专属 CSS</code>（后者覆盖前者）。推荐先在 <code>:root { ... }</code> 中改变量，再用语义类名微调局部。
+            </p>
+            <ul class="css-ref-tips">
+              <li><code>.cal-grid</code> 通过 <code>gap</code> + <code>--border-grid</code> 绘制网格线，改粗细可设 <code>.cal-grid { gap: 2px; }</code></li>
+              <li>每张票据自带 <code>var(--cal-color)</code>，每个标签自带 <code>var(--tab-color)</code></li>
+              <li>使用 <code>@import</code> 引入外部字体时需放在代码最顶部；点击下方「恢复默认」可随时还原</li>
+            </ul>
+            <a
+              class="css-ref-doc-link"
+              href="https://github.com/LYISTR2/server-renewal-calendar/blob/main/docs/CUSTOM_CSS.md"
+              target="_blank"
+              rel="noopener noreferrer"
+            >查看完整自定义 CSS 主题编写指南 &amp; 6 套范例 ↗</a>
+          </div>
           <div class="css-ref-group">
             <span class="css-ref-title">:root 设计变量</span>
             <div class="token-chips" id="css-var-chips"></div>
