@@ -857,4 +857,111 @@ describe('API & SQLite integration tests', () => {
     assert.equal(exported.json.settings?.security, undefined);
     assert.ok(!JSON.stringify(exported.json).includes('passwordHash'));
   });
+
+  it('enforces login brute-force rate limiting (429), cross-origin CSRF rejection (403), SSRF blocking (400), ETag 304, and auto-renew rollover', async () => {
+    // 1. Static asset ETag + 304 Not Modified negotiation
+    const cssFirst = await fetch(`${srv.baseUrl}/css/swiss-default.css`);
+    assert.equal(cssFirst.status, 200);
+    const etag = cssFirst.headers.get('etag');
+    assert.ok(etag, 'static asset response must include ETag');
+    const cssSecond = await fetch(`${srv.baseUrl}/css/swiss-default.css`, {
+      headers: { 'if-none-match': etag },
+    });
+    assert.equal(cssSecond.status, 304);
+    assert.equal(await cssSecond.text(), '');
+
+    // 2. Cross-origin CSRF attempt with valid session cookie is rejected (403)
+    const csrfAttempt = await fetch(`${srv.baseUrl}/api/calendars`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        cookie: defaultAuthCookie,
+        origin: 'https://evil-attacker.example',
+      },
+      body: JSON.stringify({ name: 'CSRF Cal' }),
+    });
+    assert.equal(csrfAttempt.status, 403);
+
+    // Same-origin header succeeds
+    const sameOriginRes = await fetch(`${srv.baseUrl}/api/calendars`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        cookie: defaultAuthCookie,
+        origin: srv.baseUrl,
+      },
+      body: JSON.stringify({ name: 'Same Origin Cal', color: '#111111' }),
+    });
+    assert.equal(sameOriginRes.status, 201);
+    const createdCal = (await sameOriginRes.json()).calendar;
+
+    // 3. Telegram apiBase SSRF guard rejects localhost and cloud metadata IPs
+    for (const badBase of [
+      'http://127.0.0.1:9000',
+      'http://localhost:8080',
+      'http://169.254.169.254/latest/meta-data',
+      'http://metadata.google.internal',
+    ]) {
+      const ssrfRes = await reqJson(srv.baseUrl, 'PUT', '/api/settings/telegram', {
+        apiBase: badBase,
+      });
+      assert.equal(ssrfRes.status, 400, `expected 400 for internal apiBase ${badBase}`);
+    }
+
+    // 4. Auto-renew past-due server automatically advances on /api/bootstrap
+    const pastAutoRes = await reqJson(srv.baseUrl, 'POST', '/api/servers', {
+      calendar_id: createdCal.id,
+      name: 'Auto-Streaming-Sub',
+      amount: 15,
+      currency: 'USD',
+      billing_cycle: 'monthly',
+      next_renewal_date: '2025-01-20',
+      auto_renew: true,
+    });
+    assert.equal(pastAutoRes.status, 201);
+    const pastAutoId = pastAutoRes.json.server.id;
+
+    const bootAfterAuto = await reqJson(srv.baseUrl, 'GET', '/api/bootstrap');
+    assert.equal(bootAfterAuto.status, 200);
+    const rolledSrv = bootAfterAuto.json.servers.find((s) => s.id === pastAutoId);
+    assert.ok(
+      rolledSrv.next_renewal_date >= bootAfterAuto.json.today,
+      `expected auto-renew server to roll forward >= ${bootAfterAuto.json.today}, got ${rolledSrv.next_renewal_date}`,
+    );
+
+    // 5. Per-IP login rate limiter triggers 429 after 8 failed attempts
+    for (let i = 0; i < 8; i += 1) {
+      const failLogin = await fetch(`${srv.baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-forwarded-for': '198.51.100.88',
+        },
+        body: JSON.stringify({ password: `wrong-attempt-${i}` }),
+      });
+      assert.equal(failLogin.status, 401);
+    }
+
+    const rateLimited = await fetch(`${srv.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-forwarded-for': '198.51.100.88',
+      },
+      body: JSON.stringify({ password: 'admin-init-password' }),
+    });
+    assert.equal(rateLimited.status, 429);
+    assert.ok(rateLimited.headers.get('retry-after'));
+
+    // Another client IP is unaffected and can still log in normally
+    const cleanIpLogin = await fetch(`${srv.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-forwarded-for': '198.51.100.99',
+      },
+      body: JSON.stringify({ password: 'admin-init-password' }),
+    });
+    assert.equal(cleanIpLogin.status, 200);
+  });
 });

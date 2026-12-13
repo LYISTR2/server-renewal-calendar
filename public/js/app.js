@@ -14,6 +14,8 @@ import {
 } from './state.js';
 import {
   renderCalendarAll,
+  renderCalendarGrid,
+  renderMobileAgenda,
   bindCalendarInteractions
 } from './calendar-view.js';
 import {
@@ -332,6 +334,38 @@ function bindTopControls() {
     showAuthOverlay();
   });
 
+  const searchInput = document.getElementById('cal-search-input');
+  const searchClearBtn = document.getElementById('btn-search-clear');
+  const applySearch = (val) => {
+    state.searchQuery = String(val || '');
+    if (searchClearBtn) {
+      searchClearBtn.hidden = !state.searchQuery.trim();
+    }
+    renderCalendarGrid();
+    renderMobileAgenda();
+  };
+
+  searchInput?.addEventListener('input', (e) => {
+    applySearch(e.target.value);
+  });
+
+  searchInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      searchInput.value = '';
+      applySearch('');
+      searchInput.blur();
+    }
+  });
+
+  searchClearBtn?.addEventListener('click', () => {
+    if (searchInput) {
+      searchInput.value = '';
+      searchInput.focus();
+    }
+    applySearch('');
+  });
+
   document.getElementById('btn-logout')?.addEventListener('click', async () => {
     try {
       await api.logout();
@@ -493,6 +527,13 @@ function bindKeyboardShortcuts() {
     } else if (e.key === 't' || e.key === 'T') {
       e.preventDefault();
       jumpToToday();
+    } else if (e.key === '/') {
+      const searchInput = document.getElementById('cal-search-input');
+      if (searchInput) {
+        e.preventDefault();
+        searchInput.focus();
+        searchInput.select();
+      }
     } else if ((e.key === 'n' || e.key === 'N') && !isReadOnlyMode()) {
       e.preventDefault();
       openServerModal();

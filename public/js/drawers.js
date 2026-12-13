@@ -21,6 +21,7 @@ import {
   getCalendarById,
   getServerById,
   isReadOnlyMode,
+  matchesSearchFilter,
   applyStylesToDom,
   showToast
 } from './state.js';
@@ -155,17 +156,15 @@ export function openServerModal({ serverId = null, defaultDate = null } = {}) {
     return;
   }
 
-  if (!readOnly && state.calendars.length === 0) {
-    showToast('请先创建一个续费日历表', 'error');
-    openCalendarModal(null);
-    return;
-  }
-
   const calSelect = document.getElementById('srv-calendar-id');
   if (calSelect) {
-    calSelect.innerHTML = state.calendars
-      .map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`)
-      .join('');
+    if (state.calendars.length === 0) {
+      calSelect.innerHTML = '<option value="__AUTO_DEFAULT__">默认日历 (自动创建)</option>';
+    } else {
+      calSelect.innerHTML = state.calendars
+        .map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`)
+        .join('');
+    }
   }
 
   const srv = serverId ? getServerById(serverId) : null;
@@ -218,9 +217,11 @@ export function openServerModal({ serverId = null, defaultDate = null } = {}) {
     if (deleteBtn) deleteBtn.hidden = true;
 
     const defaultCalId =
-      state.activeCalendarId !== 'all' && getCalendarById(state.activeCalendarId)
-        ? state.activeCalendarId
-        : state.calendars[0].id;
+      state.calendars.length === 0
+        ? '__AUTO_DEFAULT__'
+        : state.activeCalendarId !== 'all' && getCalendarById(state.activeCalendarId)
+          ? state.activeCalendarId
+          : state.calendars[0].id;
 
     document.getElementById('srv-calendar-id').value = defaultCalId;
     document.getElementById('srv-name').value = '';
@@ -313,7 +314,10 @@ export function openCalendarModal(calendarId = null) {
 
 export function openDayModal(ymd) {
   activeDayModalYmd = ymd;
-  const events = state.eventsByDate[ymd] || [];
+  const rawEvents = state.eventsByDate[ymd] || [];
+  const events = state.searchQuery.trim()
+    ? rawEvents.filter((ev) => matchesSearchFilter(ev))
+    : rawEvents;
   const baseCurrency = state.summary?.baseCurrency || state.fx.baseCurrency || 'CNY';
 
   const titleEl = document.getElementById('day-modal-title');
@@ -387,6 +391,11 @@ export function openDayModal(ymd) {
                       : ''
                   }
                 </div>
+                ${
+                  !readOnly && ev.status === 'active'
+                    ? `<button type="button" class="btn btn-accent btn-sm" data-day-renew-server="${escapeHtml(ev.serverId)}" title="顺延一个续费周期">+1续费</button>`
+                    : ''
+                }
                 <button type="button" class="btn btn-outline btn-sm" data-day-edit-server="${escapeHtml(ev.serverId)}">${readOnly ? '查看' : '编辑'}</button>
               </div>
             </div>
@@ -448,21 +457,59 @@ async function copyTextToClipboard(text) {
 }
 
 function syncCssStudioUi() {
+  const activeCal = getActiveCalendar();
+  if (state.cssDraft.scope === 'calendar' && !activeCal) {
+    state.cssDraft.scope = 'global';
+  }
+
+  const globalTab = document.getElementById('btn-css-scope-global');
+  const calTab = document.getElementById('btn-css-scope-calendar');
+  const scopeHint = document.getElementById('css-scope-hint');
+  const presetsSection = document.getElementById('css-presets-section');
+  const editorLabel = document.getElementById('css-editor-label');
   const editor = document.getElementById('css-editor');
-  if (editor) editor.value = state.cssDraft.globalCss;
+
+  const isCalScope = state.cssDraft.scope === 'calendar' && Boolean(activeCal);
+
+  if (globalTab) {
+    globalTab.classList.toggle('seg-tab--active', !isCalScope);
+  }
+  if (calTab) {
+    calTab.disabled = !activeCal;
+    calTab.classList.toggle('seg-tab--active', isCalScope);
+    calTab.textContent = activeCal ? `当前日历 (${activeCal.name})` : '当前日历专属 (需先选单日历)';
+  }
+  if (presetsSection) {
+    presetsSection.hidden = isCalScope;
+  }
+  if (scopeHint) {
+    scopeHint.textContent = isCalScope
+      ? `正在编辑日历「${activeCal.name}」的专属样式，仅在切换到该日历时叠加生效。`
+      : '修改全局样式即刻实时预览于左侧日历，点击「保存样式」后持久化。';
+  }
+  if (editorLabel) {
+    editorLabel.textContent = isCalScope
+      ? `「${activeCal.name}」专属 CSS 代码 (实时预览)`
+      : '全局自定义 CSS 代码 (实时预览)';
+  }
+  if (editor) {
+    editor.value = isCalScope ? state.cssDraft.calendarCss : state.cssDraft.globalCss;
+  }
   renderCssPresets();
 }
 
-export function openCssDrawer() {
+export function openCssDrawer({ initialScope = 'global' } = {}) {
   if (isReadOnlyMode()) {
     callbacks.onRequestAdminLogin();
     return;
   }
+  const activeCal = getActiveCalendar();
+  const effectiveScope = initialScope === 'calendar' && activeCal ? 'calendar' : 'global';
   state.cssDraft = {
-    scope: 'global',
+    scope: effectiveScope,
     preset: state.appearance?.preset || 'swiss-white',
     globalCss: state.appearance?.globalCss || '',
-    calendarCss: ''
+    calendarCss: activeCal?.custom_css || ''
   };
   syncCssStudioUi();
   openOverlay('drawer-css');
@@ -1018,7 +1065,22 @@ export function initDrawers(cb) {
       notes: document.getElementById('srv-notes').value.trim()
     };
 
+    const saveBtn = document.getElementById('btn-save-server');
+    if (saveBtn) saveBtn.disabled = true;
     try {
+      if (payload.calendar_id === '__AUTO_DEFAULT__') {
+        const createdCalRes = await api.createCalendar({
+          name: '默认日历',
+          description: '自动创建的默认续费日历',
+          color: '#111111'
+        });
+        const createdCalId = createdCalRes?.calendar?.id || createdCalRes?.id;
+        if (!createdCalId) {
+          throw new Error('自动创建默认日历失败');
+        }
+        payload.calendar_id = createdCalId;
+      }
+
       if (id) {
         await api.updateServer(id, payload);
         showToast('服务器信息已更新', 'success');
@@ -1030,20 +1092,26 @@ export function initDrawers(cb) {
       await callbacks.onRefreshAll();
     } catch (err) {
       showToast(err.message, 'error');
+    } finally {
+      if (saveBtn) saveBtn.disabled = false;
     }
   });
 
   document.getElementById('btn-mark-renewed')?.addEventListener('click', async () => {
     const id = document.getElementById('srv-id').value.trim();
     if (!id) return;
+    const btn = document.getElementById('btn-mark-renewed');
+    if (btn) btn.disabled = true;
     try {
       const res = await api.renewServer(id);
-      const nextDate = res?.server?.next_renewal_date || res?.next_renewal_date || '';
+      const nextDate = res?.server?.next_renewal_date || res?.nextRenewalDate || res?.next_renewal_date || '';
       showToast(nextDate ? `已续费，下次到期日顺延至 ${nextDate}` : '已标记续费并顺延一个周期', 'success');
       closeOverlay('modal-server');
       await callbacks.onRefreshAll();
     } catch (err) {
       showToast(err.message, 'error');
+    } finally {
+      if (btn) btn.disabled = false;
     }
   });
 
@@ -1142,7 +1210,29 @@ export function initDrawers(cb) {
   });
 
   // --- Day Detail Modal Listeners ---
-  document.getElementById('day-modal-list')?.addEventListener('click', (e) => {
+  document.getElementById('day-modal-list')?.addEventListener('click', async (e) => {
+    const renewBtn = e.target.closest('[data-day-renew-server]');
+    if (renewBtn) {
+      const srvId = renewBtn.getAttribute('data-day-renew-server');
+      if (!srvId) return;
+      renewBtn.disabled = true;
+      try {
+        const res = await api.renewServer(srvId);
+        const nextDate = res?.server?.next_renewal_date || res?.nextRenewalDate || '';
+        showToast(nextDate ? `已续费，顺延至 ${nextDate}` : '已顺延一个周期', 'success');
+        await callbacks.onRefreshAll();
+        if (activeDayModalYmd && (state.eventsByDate[activeDayModalYmd] || []).length > 0) {
+          openDayModal(activeDayModalYmd);
+        } else {
+          closeOverlay('modal-day');
+        }
+      } catch (err) {
+        showToast(err.message, 'error');
+        renewBtn.disabled = false;
+      }
+      return;
+    }
+
     const btn = e.target.closest('[data-day-edit-server]');
     if (!btn) return;
     const srvId = btn.getAttribute('data-day-edit-server');
@@ -1156,6 +1246,15 @@ export function initDrawers(cb) {
   });
 
   // --- Custom CSS Studio Listeners ---
+  document.getElementById('css-scope-tabs')?.addEventListener('click', (e) => {
+    const tab = e.target.closest('[data-css-scope]');
+    if (!tab || tab.disabled) return;
+    const targetScope = tab.getAttribute('data-css-scope');
+    if (targetScope === 'calendar' && !getActiveCalendar()) return;
+    state.cssDraft.scope = targetScope === 'calendar' ? 'calendar' : 'global';
+    syncCssStudioUi();
+  });
+
   document.getElementById('css-preset-grid')?.addEventListener('click', (e) => {
     const card = e.target.closest('[data-preset-id]');
     if (!card) return;
@@ -1166,18 +1265,24 @@ export function initDrawers(cb) {
     syncCssStudioUi();
     applyStylesToDom({
       globalCss: state.cssDraft.globalCss,
+      calendarCss: state.cssDraft.calendarCss,
       persistCache: false
     });
   });
 
   const cssEditor = document.getElementById('css-editor');
   cssEditor?.addEventListener('input', () => {
-    state.cssDraft.globalCss = cssEditor.value;
-    const matched = CSS_PRESETS.find((p) => p.css.trim() === cssEditor.value.trim());
-    state.cssDraft.preset = matched ? matched.id : 'custom';
-    renderCssPresets();
+    if (state.cssDraft.scope === 'calendar' && getActiveCalendar()) {
+      state.cssDraft.calendarCss = cssEditor.value;
+    } else {
+      state.cssDraft.globalCss = cssEditor.value;
+      const matched = CSS_PRESETS.find((p) => p.css.trim() === cssEditor.value.trim());
+      state.cssDraft.preset = matched ? matched.id : 'custom';
+      renderCssPresets();
+    }
     applyStylesToDom({
       globalCss: state.cssDraft.globalCss,
+      calendarCss: state.cssDraft.calendarCss,
       persistCache: false
     });
   });
@@ -1195,36 +1300,71 @@ export function initDrawers(cb) {
   });
 
   document.getElementById('btn-css-save')?.addEventListener('click', async () => {
+    const btn = document.getElementById('btn-css-save');
+    if (btn) btn.disabled = true;
     try {
-      const res = await api.saveAppearance({
-        preset: state.cssDraft.preset,
-        globalCss: state.cssDraft.globalCss
-      });
-      state.appearance = {
-        preset: res?.preset || state.cssDraft.preset,
-        globalCss: res?.globalCss ?? state.cssDraft.globalCss
-      };
-      applyStylesToDom({
-        globalCss: state.appearance.globalCss,
-        persistCache: true
-      });
-      showToast('自定义 CSS 已保存', 'success');
+      const activeCal = getActiveCalendar();
+      if (state.cssDraft.scope === 'calendar' && activeCal) {
+        const res = await api.updateCalendar(activeCal.id, {
+          custom_css: state.cssDraft.calendarCss
+        });
+        const updatedCal = res?.calendar || res;
+        if (updatedCal) {
+          activeCal.custom_css = updatedCal.custom_css ?? state.cssDraft.calendarCss;
+        }
+        applyStylesToDom({
+          globalCss: state.appearance.globalCss,
+          calendarCss: activeCal.custom_css,
+          persistCache: true
+        });
+        showToast(`日历「${activeCal.name}」专属样式已保存`, 'success');
+      } else {
+        const res = await api.saveAppearance({
+          preset: state.cssDraft.preset,
+          globalCss: state.cssDraft.globalCss
+        });
+        state.appearance = {
+          preset: res?.preset || state.cssDraft.preset,
+          globalCss: res?.globalCss ?? state.cssDraft.globalCss
+        };
+        applyStylesToDom({
+          globalCss: state.appearance.globalCss,
+          persistCache: true
+        });
+        showToast('全局自定义 CSS 已保存', 'success');
+      }
     } catch (err) {
       showToast(`保存样式失败: ${err.message}`, 'error');
+    } finally {
+      if (btn) btn.disabled = false;
     }
   });
 
   document.getElementById('btn-css-reset')?.addEventListener('click', async () => {
+    const btn = document.getElementById('btn-css-reset');
+    if (btn) btn.disabled = true;
     try {
-      state.cssDraft.preset = 'swiss-white';
-      state.cssDraft.globalCss = '';
-      syncCssStudioUi();
-      await api.saveAppearance({ preset: 'swiss-white', globalCss: '' });
-      state.appearance = { preset: 'swiss-white', globalCss: '' };
-      applyStylesToDom({ globalCss: '', persistCache: true });
-      showToast('已恢复白色瑞士国际主义默认风格', 'success');
+      const activeCal = getActiveCalendar();
+      if (state.cssDraft.scope === 'calendar' && activeCal) {
+        state.cssDraft.calendarCss = '';
+        syncCssStudioUi();
+        await api.updateCalendar(activeCal.id, { custom_css: '' });
+        activeCal.custom_css = '';
+        applyStylesToDom({ calendarCss: '', persistCache: true });
+        showToast(`已清空日历「${activeCal.name}」的专属样式`, 'success');
+      } else {
+        state.cssDraft.preset = 'swiss-white';
+        state.cssDraft.globalCss = '';
+        syncCssStudioUi();
+        await api.saveAppearance({ preset: 'swiss-white', globalCss: '' });
+        state.appearance = { preset: 'swiss-white', globalCss: '' };
+        applyStylesToDom({ globalCss: '', persistCache: true });
+        showToast('已恢复白色瑞士国际主义默认风格', 'success');
+      }
     } catch (err) {
       showToast(err.message, 'error');
+    } finally {
+      if (btn) btn.disabled = false;
     }
   });
 

@@ -90,6 +90,18 @@
         </button>
       </div>
 
+      <div class="cal-search-wrap">
+        <input
+          type="search"
+          class="cal-search-input"
+          id="cal-search-input"
+          placeholder="搜索名称 / 服务商 ( / )"
+          aria-label="搜索服务器"
+          autocomplete="off"
+        />
+        <button type="button" class="cal-search-clear" id="btn-search-clear" hidden aria-label="清空搜索">×</button>
+      </div>
+
       <div class="kpi-bar" id="kpi-bar" role="button" tabindex="0" title="点击查看详细消费统计与12个月预测">
         <div class="kpi-item kpi-item--primary">
           <span class="kpi-label">月均消费</span>
@@ -150,6 +162,7 @@
       <div class="cal-shortcuts">
         <span><kbd>←</kbd><kbd>→</kbd> 切月</span>
         <span><kbd>T</kbd> 今天</span>
+        <span><kbd>/</kbd> 搜索</span>
         <span><kbd>N</kbd> 添加服务器</span>
         <span><kbd>Esc</kbd> 关闭面板</span>
       </div>
@@ -386,6 +399,10 @@
     </header>
 
     <div class="drawer-scroll">
+      <div class="seg-tabs" id="css-scope-tabs" role="tablist" aria-label="样式作用范围">
+        <button type="button" class="seg-tab seg-tab--active" id="btn-css-scope-global" data-css-scope="global">全局样式</button>
+        <button type="button" class="seg-tab" id="btn-css-scope-calendar" data-css-scope="calendar">当前日历专属</button>
+      </div>
       <p class="field-hint" id="css-scope-hint">修改样式即刻实时预览于左侧日历，点击「保存样式」后持久化。</p>
 
       <!-- Curated Presets -->

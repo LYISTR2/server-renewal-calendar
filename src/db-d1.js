@@ -498,8 +498,16 @@ export function createD1Db(d1, env = {}) {
           normalized.sent_at,
         ]
       ).run();
+      const insertedId = extractLastRowId(res);
+      if (insertedId && insertedId > 0 && insertedId % 50 === 0) {
+        await stmt(
+          `DELETE FROM notification_logs
+           WHERE status != 'sent'
+             AND id NOT IN (SELECT id FROM notification_logs ORDER BY id DESC LIMIT 500)`
+        ).run();
+      }
       return {
-        id: extractLastRowId(res),
+        id: insertedId,
         duplicate: false,
         ...normalized,
       };

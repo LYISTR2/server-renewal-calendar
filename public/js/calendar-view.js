@@ -8,7 +8,8 @@ import {
   escapeHtml,
   formatMoney,
   formatCycle,
-  isReadOnlyMode
+  isReadOnlyMode,
+  matchesSearchFilter
 } from './state.js';
 
 const MAX_CHIPS_PER_CELL = 3;
@@ -302,7 +303,10 @@ export function renderCalendarGrid() {
 
   const html = cells
     .map((cell) => {
-      const events = state.eventsByDate[cell.ymd] || [];
+      const rawEvents = state.eventsByDate[cell.ymd] || [];
+      const events = state.searchQuery.trim()
+        ? rawEvents.filter((ev) => matchesSearchFilter(ev))
+        : rawEvents;
       const isToday = cell.ymd === state.today;
 
       const cellClasses = ['cal-cell'];
@@ -374,14 +378,25 @@ export function renderMobileAgenda() {
   const showCalendarHint = state.activeCalendarId === 'all';
   const prefix = `${state.year}-${pad2(state.month)}-`;
 
+  const hasQuery = Boolean(state.searchQuery.trim());
   const datesWithEvents = Object.keys(state.eventsByDate)
-    .filter((d) => d.startsWith(prefix) && (state.eventsByDate[d] || []).length > 0)
+    .filter((d) => {
+      if (!d.startsWith(prefix)) return false;
+      const list = state.eventsByDate[d] || [];
+      const filtered = hasQuery ? list.filter((ev) => matchesSearchFilter(ev)) : list;
+      return filtered.length > 0;
+    })
     .sort();
 
   if (datesWithEvents.length === 0) {
+    const emptyMsg = hasQuery
+      ? `未找到匹配「${escapeHtml(state.searchQuery.trim())}」的服务器记录。`
+      : isReadOnlyMode()
+        ? '本月暂无待续费服务器记录。'
+        : '本月暂无待续费服务器记录，点击顶部「+ 添加服务器」开始管理。';
     agendaEl.innerHTML = `
       <div class="agenda-empty">
-        ${isReadOnlyMode() ? '本月暂无待续费服务器记录。' : '本月暂无待续费服务器记录，点击顶部「+ 添加服务器」开始管理。'}
+        ${emptyMsg}
       </div>
     `;
     return;
@@ -389,7 +404,8 @@ export function renderMobileAgenda() {
 
   agendaEl.innerHTML = datesWithEvents
     .map((ymd) => {
-      const events = state.eventsByDate[ymd] || [];
+      const rawEvents = state.eventsByDate[ymd] || [];
+      const events = hasQuery ? rawEvents.filter((ev) => matchesSearchFilter(ev)) : rawEvents;
       const isToday = ymd === state.today;
       let dailyTotal = 0;
       for (const ev of events) {

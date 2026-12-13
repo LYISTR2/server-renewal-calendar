@@ -500,6 +500,57 @@ body.is-readonly #btn-add-calendar {
   color: var(--ink-primary);
 }
 
+.cal-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 0 0 196px;
+  border-left: 1px solid var(--border-grid);
+  background: var(--bg-surface);
+}
+
+.cal-search-input {
+  width: 100%;
+  height: 100%;
+  min-height: 40px;
+  padding: 0 28px 0 11px;
+  border: none;
+  background: transparent;
+  color: var(--ink-primary);
+  font-size: 12.5px;
+}
+
+.cal-search-input::placeholder {
+  color: var(--ink-muted);
+}
+
+.cal-search-input:focus {
+  outline: none;
+  box-shadow: inset 0 -2px 0 0 var(--border-strong);
+}
+
+.cal-search-input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.cal-search-clear {
+  position: absolute;
+  right: 6px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.cal-search-clear:hover {
+  color: var(--ink-primary);
+}
+
 /* Inline Swiss KPI Strip */
 .kpi-bar {
   display: flex;
@@ -2341,6 +2392,12 @@ body.is-readonly #btn-add-calendar {
     gap: 0;
   }
 
+  .cal-search-wrap {
+    flex: 1 1 auto;
+    border-left: none;
+    border-top: 1px solid var(--border-grid);
+  }
+
   .kpi-bar {
     border-top: 1px solid var(--border-grid);
     display: grid;
@@ -2439,7 +2496,25 @@ body.is-readonly #btn-add-calendar {
   }
 
   .drawer-scroll {
-    padding: 14px 14px 24px;
+    padding: 14px 14px calc(24px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .panel-footer {
+    padding-bottom: calc(13px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* Prevent iOS Safari auto-zoom on input focus */
+  .field input[type="text"],
+  .field input[type="number"],
+  .field input[type="date"],
+  .field input[type="time"],
+  .field input[type="url"],
+  .field input[type="password"],
+  .field select,
+  .field textarea,
+  .cal-search-input,
+  .code-editor {
+    font-size: 16px;
   }
 
   .forecast-summary {

@@ -18,6 +18,81 @@ export const SESSION_MAX_AGE_SECONDS = 2592000; // 30 days
 export const PBKDF2_ITERATIONS = 100000; // Cloudflare Workers Web Crypto max & OWASP standard
 export const MIN_PASSWORD_LENGTH = 6;
 export const MAX_PASSWORD_LENGTH = 128;
+export const LOGIN_WINDOW_MS = 5 * 60 * 1000; // 5 minutes
+export const LOGIN_MAX_FAILURES = 8;
+
+const loginAttemptsByIp = new Map();
+
+function getClientIpKey(request) {
+  try {
+    const cfIp = request.headers.get('cf-connecting-ip');
+    if (cfIp && cfIp.trim()) return cfIp.trim();
+    const xff = request.headers.get('x-forwarded-for');
+    if (xff && xff.trim()) return xff.split(',')[0].trim();
+    const realIp = request.headers.get('x-real-ip');
+    if (realIp && realIp.trim()) return realIp.trim();
+  } catch {
+    // Ignore header access errors
+  }
+  return 'local';
+}
+
+function pruneLoginRateLimits(nowMs) {
+  if (loginAttemptsByIp.size <= 256) return;
+  for (const [key, entry] of loginAttemptsByIp.entries()) {
+    if (nowMs - entry.windowStart >= LOGIN_WINDOW_MS) {
+      loginAttemptsByIp.delete(key);
+    }
+  }
+  if (loginAttemptsByIp.size > 512) {
+    const oldestKey = loginAttemptsByIp.keys().next().value;
+    if (oldestKey !== undefined) loginAttemptsByIp.delete(oldestKey);
+  }
+}
+
+export function resetLoginRateLimits() {
+  loginAttemptsByIp.clear();
+}
+
+function checkLoginRateLimit(ipKey, nowMs) {
+  const entry = loginAttemptsByIp.get(ipKey);
+  if (!entry) return { blocked: false, retryAfterSec: 0 };
+  if (nowMs - entry.windowStart >= LOGIN_WINDOW_MS) {
+    loginAttemptsByIp.delete(ipKey);
+    return { blocked: false, retryAfterSec: 0 };
+  }
+  if (entry.failures >= LOGIN_MAX_FAILURES) {
+    const retryAfterSec = Math.max(1, Math.ceil((LOGIN_WINDOW_MS - (nowMs - entry.windowStart)) / 1000));
+    return { blocked: true, retryAfterSec };
+  }
+  return { blocked: false, retryAfterSec: 0 };
+}
+
+function recordLoginFailure(ipKey, nowMs) {
+  pruneLoginRateLimits(nowMs);
+  const existing = loginAttemptsByIp.get(ipKey);
+  if (!existing || nowMs - existing.windowStart >= LOGIN_WINDOW_MS) {
+    loginAttemptsByIp.set(ipKey, { failures: 1, windowStart: nowMs });
+  } else {
+    existing.failures += 1;
+  }
+}
+
+export function verifySameOriginRequest(request) {
+  const origin = request.headers.get('origin');
+  if (!origin) return true;
+  try {
+    const reqUrl = new URL(request.url);
+    const originUrl = new URL(origin);
+    const forwardedHost = request.headers.get('x-forwarded-host');
+    const expectedHost = forwardedHost
+      ? forwardedHost.split(',')[0].trim().toLowerCase()
+      : reqUrl.host.toLowerCase();
+    return originUrl.host.toLowerCase() === expectedHost;
+  } catch {
+    return false;
+  }
+}
 
 const encoder = new TextEncoder();
 
@@ -357,6 +432,19 @@ export async function handleSetup(request, env, db, body, nowMs = Date.now()) {
 }
 
 export async function handleLogin(request, env, body, nowMs = Date.now(), db = null) {
+  const ipKey = getClientIpKey(request);
+  const rateCheck = checkLoginRateLimit(ipKey, nowMs);
+  if (rateCheck.blocked) {
+    return jsonResponse(
+      {
+        error: `密码尝试过于频繁，请 ${rateCheck.retryAfterSec} 秒后再试`,
+        retryAfter: rateCheck.retryAfterSec,
+      },
+      429,
+      { 'Retry-After': String(rateCheck.retryAfterSec) }
+    );
+  }
+
   const ctx = await resolveAuthContext(db, env);
   if (ctx.setupRequired) {
     return jsonResponse(
@@ -375,9 +463,11 @@ export async function handleLogin(request, env, body, nowMs = Date.now(), db = n
       : await verifyStoredPassword(submitted, ctx.security);
 
   if (!valid) {
+    recordLoginFailure(ipKey, nowMs);
     return jsonResponse({ error: '管理员密码错误' }, 401);
   }
 
+  loginAttemptsByIp.delete(ipKey);
   const token = await createSessionToken(ctx.signingSecret, nowMs);
   const cookie = buildCookieHeader(token, SESSION_MAX_AGE_SECONDS, isSecureRequest(request));
   return jsonResponse(

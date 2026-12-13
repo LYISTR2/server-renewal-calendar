@@ -197,6 +197,72 @@ function dateAtOccurrence(anchorYmd, billingCycle, customInterval, k) {
   return addMonthsClamped(anchorYmd, spec.step * k);
 }
 
+/**
+ * Compute the next valid renewal date >= todayYmd for an auto-renewing server
+ * whose stored next_renewal_date has already passed (< todayYmd).
+ * Preserves original month-end anchors (e.g. Jan 31 -> Feb 28 -> Mar 31).
+ */
+export function rollForwardRenewalDate(anchorYmd, billingCycle, customInterval, todayYmd) {
+  if (!isValidYmd(anchorYmd) || !isValidYmd(todayYmd)) return anchorYmd;
+  if (anchorYmd >= todayYmd) return anchorYmd;
+
+  const spec = getCycleStepSpec(billingCycle, customInterval);
+  let k = 1;
+  if (spec.unit === 'days') {
+    const gapDays = diffDays(anchorYmd, todayYmd);
+    k = Math.max(1, Math.floor(gapDays / spec.step));
+  } else {
+    const a = parseYmd(anchorYmd);
+    const t = parseYmd(todayYmd);
+    const gapMonths = (t.year * 12 + (t.month - 1)) - (a.year * 12 + (a.month - 1));
+    k = Math.max(1, Math.floor(gapMonths / spec.step));
+  }
+
+  let candidate = dateAtOccurrence(anchorYmd, billingCycle, customInterval, k);
+  let guard = 0;
+  while (candidate < todayYmd && guard < MAX_PROJECTION_ITERATIONS) {
+    k += 1;
+    candidate = dateAtOccurrence(anchorYmd, billingCycle, customInterval, k);
+    guard += 1;
+  }
+  return candidate;
+}
+
+/**
+ * Automatically advance active auto_renew servers whose due date has already passed (< todayYmd).
+ */
+export async function rollForwardAutoRenewServers(db, todayYmd) {
+  if (!db || typeof db.listServers !== 'function' || typeof db.updateServer !== 'function') {
+    return [];
+  }
+  if (!isValidYmd(todayYmd)) return [];
+
+  const servers = await db.listServers({ status: 'active' });
+  const advanced = [];
+
+  for (const srv of servers) {
+    if (!srv || srv.status !== 'active' || !srv.auto_renew) continue;
+    if (!isValidYmd(srv.next_renewal_date) || srv.next_renewal_date >= todayYmd) continue;
+
+    const nextDate = rollForwardRenewalDate(
+      srv.next_renewal_date,
+      srv.billing_cycle,
+      srv.custom_interval,
+      todayYmd
+    );
+    if (nextDate && nextDate > srv.next_renewal_date) {
+      const updated = await db.updateServer(srv.id, { next_renewal_date: nextDate });
+      advanced.push({
+        id: srv.id,
+        previousDate: srv.next_renewal_date,
+        nextDate: updated?.next_renewal_date || nextDate,
+      });
+    }
+  }
+
+  return advanced;
+}
+
 export function projectRenewalsInMonth(server, year, month, options = {}) {
   if (!server || !isValidYmd(server.next_renewal_date)) {
     return [];

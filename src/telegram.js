@@ -3,6 +3,7 @@ import {
   getTimeInTimezone,
   diffDays,
   convertCurrency,
+  rollForwardAutoRenewServers,
 } from './renewal-math.js';
 
 const DEFAULT_API_BASE = 'https://api.telegram.org';
@@ -511,6 +512,10 @@ export async function checkAndSendReminders(
   const fxConfig = (await db.getFxConfig()) || {};
   const timezone = tgConfig.timezone || DEFAULT_TIMEZONE;
   const todayYmd = getTodayInTimezone(timezone, now);
+
+  if (!dryRun) {
+    await rollForwardAutoRenewServers(db, todayYmd);
+  }
 
   const calendars = (await db.listCalendars()) || [];
   const activeServers = (await db.listServers({ status: 'active' })) || [];

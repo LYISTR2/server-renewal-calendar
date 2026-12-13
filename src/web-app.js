@@ -13,6 +13,7 @@ import {
   isValidTimezone,
   isValidYmd,
   parseYmd,
+  rollForwardAutoRenewServers,
 } from './renewal-math.js';
 import {
   sendTestMessage,
@@ -27,6 +28,7 @@ import {
   handleSetup,
   handleUpdateAuthSettings,
   timingSafeEqualString,
+  verifySameOriginRequest,
 } from './auth.js';
 import {
   redactServerForPublic,
@@ -101,6 +103,31 @@ function isValidHttpUrl(url) {
     return parsed.protocol === 'http:' || parsed.protocol === 'https:';
   } catch {
     return false;
+  }
+}
+
+function isDisallowedInternalHost(url) {
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (
+      host === 'localhost' ||
+      host.endsWith('.localhost') ||
+      host === '0.0.0.0' ||
+      host === '::1' ||
+      host === 'metadata.google.internal' ||
+      host === '169.254.169.254' ||
+      host.startsWith('127.') ||
+      host.startsWith('169.254.') ||
+      host.startsWith('fe80:') ||
+      host.startsWith('fc00:') ||
+      host.startsWith('fd00:')
+    ) {
+      return true;
+    }
+    return false;
+  } catch {
+    return true;
   }
 }
 
@@ -426,6 +453,9 @@ function validateTelegramPayload(body) {
     if (trimmed && !isValidHttpUrl(trimmed)) {
       throw new HttpError(400, 'apiBase must be a valid http:// or https:// URL');
     }
+    if (trimmed && isDisallowedInternalHost(trimmed)) {
+      throw new HttpError(400, 'apiBase cannot point to localhost or internal metadata addresses');
+    }
     out.apiBase = trimmed;
   }
   if (body.remindDaysBefore !== undefined) {
@@ -486,8 +516,11 @@ export async function handleApiRequest(request, options = {}) {
   }
 
   async function buildCalendarViewPayload(includeBootstrap = false, { readOnly = false } = {}) {
-    const [today, calendars, rawAllServers, fx, telegramCfg] = await Promise.all([
-      getToday(),
+    const today = await getToday();
+    if (includeBootstrap) {
+      await rollForwardAutoRenewServers(db, today);
+    }
+    const [calendars, rawAllServers, fx, telegramCfg] = await Promise.all([
       db.listCalendars(),
       db.listServers(),
       db.getFxConfig(),
@@ -565,6 +598,17 @@ export async function handleApiRequest(request, options = {}) {
         status: 'ok',
         time: nowFn().toISOString(),
       });
+    }
+
+    // 1.5. Same-origin CSRF check for browser state-changing requests (exempting CRON_SECRET token calls)
+    if (
+      method !== 'GET' &&
+      method !== 'HEAD' &&
+      method !== 'OPTIONS' &&
+      pathname !== '/api/cron/check-reminders' &&
+      !verifySameOriginRequest(request)
+    ) {
+      return jsonResponse({ error: 'Forbidden: cross-origin request rejected' }, 403);
     }
 
     // 2. Public auth endpoints

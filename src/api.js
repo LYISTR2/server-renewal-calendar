@@ -172,12 +172,25 @@ async function serveStaticFile(req, res, rawUrl, publicDir) {
 
   const ext = path.extname(resolvedFile).toLowerCase();
   const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+  const etag = `W/"${stat.size}-${Math.trunc(stat.mtimeMs)}"`;
+  const ifNoneMatch = req.headers['if-none-match'];
+  if (typeof ifNoneMatch === 'string' && ifNoneMatch.trim() === etag) {
+    res.writeHead(304, {
+      ETag: etag,
+      'Cache-Control': 'no-cache',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    res.end();
+    return;
+  }
+
   const data = await fs.readFile(resolvedFile);
 
   res.writeHead(200, {
     'Content-Type': contentType,
     'Content-Length': data.length,
-    'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=60',
+    ETag: etag,
+    'Cache-Control': 'no-cache',
     'X-Content-Type-Options': 'nosniff',
   });
   if (req.method === 'HEAD') {

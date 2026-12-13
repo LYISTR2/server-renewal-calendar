@@ -51,6 +51,7 @@ export const state = {
   month: now.getMonth() + 1,
   today: formatLocalYmd(now),
   activeCalendarId: loadSavedCalendarId(),
+  searchQuery: '',
   calendars: [],
   servers: [],
   eventsByDate: {},
@@ -216,6 +217,24 @@ export function getServerById(id) {
 
 export function isReadOnlyMode() {
   return !state.auth.authenticated;
+}
+
+export function matchesSearchFilter(item, query = state.searchQuery) {
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return true;
+  if (!item || typeof item !== 'object') return false;
+
+  const fields = [
+    item.name,
+    item.provider,
+    item.region,
+    item.calendarName,
+    item.currency
+  ];
+  if (!isReadOnlyMode()) {
+    fields.push(item.ip, item.notes);
+  }
+  return fields.some((val) => val && String(val).toLowerCase().includes(q));
 }
 
 /**

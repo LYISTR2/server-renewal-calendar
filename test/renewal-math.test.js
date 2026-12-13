@@ -13,6 +13,8 @@ import {
   convertCurrency,
   computeSummary,
   buildEventsByDate,
+  rollForwardRenewalDate,
+  rollForwardAutoRenewServers,
 } from '../src/renewal-math.js';
 
 const DEFAULT_FX = {
@@ -502,5 +504,59 @@ describe('buildEventsByDate current-month future server display & countdowns', (
       todayYmd: '2026-02-10',
     });
     assert.deepEqual(mayEvents, {});
+  });
+});
+
+describe('rollForwardRenewalDate & rollForwardAutoRenewServers', () => {
+  it('advances past-due auto-renew dates while preserving month-end anchors and leaving today/future untouched', async () => {
+    // Jan 31 monthly rolled forward on Mar 15 must preserve 31st anchor -> 2026-03-31 (not Mar 28!)
+    assert.equal(rollForwardRenewalDate('2026-01-31', 'monthly', null, '2026-03-15'), '2026-03-31');
+    // Same day (>= todayYmd) stays untouched
+    assert.equal(rollForwardRenewalDate('2026-03-15', 'monthly', null, '2026-03-15'), '2026-03-15');
+    // Custom 15-day interval
+    assert.equal(rollForwardRenewalDate('2026-03-01', 'custom_days', 15, '2026-03-17'), '2026-03-31');
+
+    const rows = [
+      {
+        id: 'auto-past',
+        status: 'active',
+        auto_renew: 1,
+        billing_cycle: 'monthly',
+        custom_interval: null,
+        next_renewal_date: '2026-01-31',
+      },
+      {
+        id: 'manual-past',
+        status: 'active',
+        auto_renew: 0,
+        billing_cycle: 'monthly',
+        custom_interval: null,
+        next_renewal_date: '2026-02-10',
+      },
+      {
+        id: 'auto-today',
+        status: 'active',
+        auto_renew: 1,
+        billing_cycle: 'monthly',
+        custom_interval: null,
+        next_renewal_date: '2026-03-15',
+      },
+    ];
+
+    const mockDb = {
+      listServers: async () => rows,
+      updateServer: async (id, patch) => {
+        const target = rows.find((r) => r.id === id);
+        Object.assign(target, patch);
+        return target;
+      },
+    };
+
+    const advanced = await rollForwardAutoRenewServers(mockDb, '2026-03-15');
+    assert.equal(advanced.length, 1);
+    assert.equal(advanced[0].id, 'auto-past');
+    assert.equal(advanced[0].nextDate, '2026-03-31');
+    assert.equal(rows[1].next_renewal_date, '2026-02-10', 'manual-renew server must stay overdue');
+    assert.equal(rows[2].next_renewal_date, '2026-03-15', 'due-today server must not advance early');
   });
 });

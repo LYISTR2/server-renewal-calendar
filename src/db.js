@@ -491,8 +491,18 @@ export function createDb(dbPath = process.env.DB_PATH || './data/renewals.db') {
           normalized.error_message,
           normalized.sent_at
         );
+      const insertedId = Number(res.lastInsertRowid);
+      if (insertedId > 0 && insertedId % 50 === 0) {
+        raw
+          .prepare(
+            `DELETE FROM notification_logs
+             WHERE status != 'sent'
+               AND id NOT IN (SELECT id FROM notification_logs ORDER BY id DESC LIMIT 500)`
+          )
+          .run();
+      }
       return {
-        id: Number(res.lastInsertRowid),
+        id: insertedId,
         duplicate: false,
         ...normalized,
       };
