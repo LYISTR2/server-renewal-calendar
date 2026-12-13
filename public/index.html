@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>服务器续费日历 · Server Renewal Calendar</title>
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23FFFFFF'/%3E%3Crect x='2' y='2' width='28' height='28' fill='none' stroke='%230A0A0A' stroke-width='2.5'/%3E%3Crect x='2' y='2' width='28' height='8' fill='%230A0A0A'/%3E%3Crect x='20' y='15' width='7' height='7' fill='%23E1251B'/%3E%3C/svg%3E"
+  />
+  <link rel="stylesheet" href="/css/swiss-default.css" />
+  <style id="user-global-css"></style>
+  <style id="user-calendar-css"></style>
+  <script>
+    (function () {
+      try {
+        var globalCss = localStorage.getItem('srcal_global_css');
+        if (globalCss) {
+          document.getElementById('user-global-css').textContent = globalCss;
+        }
+        var activeCal = localStorage.getItem('srcal_active_calendar');
+        var calMapRaw = localStorage.getItem('srcal_calendar_css_map');
+        if (activeCal && activeCal !== 'all' && calMapRaw) {
+          var calMap = JSON.parse(calMapRaw);
+          if (calMap && calMap[activeCal]) {
+            document.getElementById('user-calendar-css').textContent = calMap[activeCal];
+          }
+        }
+      } catch (_err) {
+        // Ignore storage errors
+      }
+    })();
+  </script>
+</head>
+<body>
+  <div class="app-shell" id="app-shell">
+    <!-- Top Swiss Architectural Masthead -->
+    <header class="cal-header">
+      <div class="cal-masthead-left">
+        <div class="cal-month-num" id="cal-month-num">--</div>
+        <div class="cal-month-meta">
+          <span class="cal-eyebrow">SERVER RENEWAL CALENDAR</span>
+          <div class="cal-year-row">
+            <h1 class="cal-year-label" id="cal-year-label">---- / --月</h1>
+            <nav class="cal-nav" aria-label="月份切换">
+              <button type="button" class="btn btn-icon" id="btn-prev-month" title="上个月 (←)" aria-label="上个月">←</button>
+              <button type="button" class="btn btn-ghost" id="btn-today" title="回到今天 (T)">今天</button>
+              <button type="button" class="btn btn-icon" id="btn-next-month" title="下个月 (→)" aria-label="下个月">→</button>
+            </nav>
+          </div>
+        </div>
+      </div>
+
+      <div class="cal-actions">
+        <button type="button" class="btn btn-primary" id="btn-add-server" title="添加服务器 (N)">
+          <span class="btn-plus" aria-hidden="true">+</span>
+          <span>添加服务器</span>
+        </button>
+        <button type="button" class="btn btn-outline" id="btn-open-analytics">
+          <span>统计</span>
+        </button>
+        <button type="button" class="btn btn-outline" id="btn-open-telegram">
+          <span class="status-dot status-dot--off" id="tg-status-dot" aria-hidden="true"></span>
+          <span>TG 提醒</span>
+        </button>
+        <button type="button" class="btn btn-outline" id="btn-open-css">
+          <span>自定义 CSS</span>
+          <span class="css-active-indicator" id="css-active-indicator" hidden></span>
+        </button>
+        <button type="button" class="btn btn-outline" id="btn-logout" hidden title="锁定并退出当前访问会话">
+          <span>锁定</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Multi-Calendar Switcher + Inline Swiss KPI Ribbon -->
+    <section class="cal-subbar" aria-label="日历表切换与消费指标">
+      <div class="cal-tabs-wrap">
+        <div class="cal-tabs" id="cal-tabs" role="tablist" aria-label="服务器日历表"></div>
+        <button type="button" class="cal-tab-add" id="btn-add-calendar" title="新建续费日历表">
+          + 新建日历
+        </button>
+      </div>
+
+      <div class="kpi-bar" id="kpi-bar" role="button" tabindex="0" title="点击查看详细消费统计与12个月预测">
+        <div class="kpi-item kpi-item--primary">
+          <span class="kpi-label">月均消费</span>
+          <div class="kpi-value-row">
+            <strong class="kpi-value" id="kpi-monthly-avg">--</strong>
+            <span class="kpi-unit">/月</span>
+          </div>
+        </div>
+        <div class="kpi-item">
+          <span class="kpi-label">本月应付</span>
+          <div class="kpi-value-row">
+            <strong class="kpi-value" id="kpi-month-due">--</strong>
+            <span class="kpi-sub" id="kpi-month-count">0台</span>
+          </div>
+        </div>
+        <div class="kpi-item">
+          <span class="kpi-label">年化预估</span>
+          <div class="kpi-value-row">
+            <strong class="kpi-value" id="kpi-annual">--</strong>
+          </div>
+        </div>
+        <div class="kpi-item kpi-item--alert" id="kpi-urgent-wrap">
+          <span class="kpi-label" id="kpi-urgent-label">即将到期</span>
+          <div class="kpi-value-row">
+            <strong class="kpi-value" id="kpi-urgent-count">0台</strong>
+            <span class="kpi-sub" id="kpi-urgent-sub">提前2天</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Full-Width 7-Column Architectural Calendar Canvas -->
+    <main class="cal-canvas" id="cal-canvas">
+      <div class="cal-weekdays" role="row">
+        <div class="cal-weekday" role="columnheader"><span class="wd-cn">周一</span><span class="wd-en">MON</span></div>
+        <div class="cal-weekday" role="columnheader"><span class="wd-cn">周二</span><span class="wd-en">TUE</span></div>
+        <div class="cal-weekday" role="columnheader"><span class="wd-cn">周三</span><span class="wd-en">WED</span></div>
+        <div class="cal-weekday" role="columnheader"><span class="wd-cn">周四</span><span class="wd-en">THU</span></div>
+        <div class="cal-weekday" role="columnheader"><span class="wd-cn">周五</span><span class="wd-en">FRI</span></div>
+        <div class="cal-weekday cal-weekday--weekend" role="columnheader"><span class="wd-cn">周六</span><span class="wd-en">SAT</span></div>
+        <div class="cal-weekday cal-weekday--weekend" role="columnheader"><span class="wd-cn">周日</span><span class="wd-en">SUN</span></div>
+      </div>
+
+      <div class="cal-grid" id="cal-grid" role="grid" aria-label="服务器续费月历"></div>
+
+      <!-- Mobile Agenda Fallback (displayed cleanly below 768px) -->
+      <section class="cal-agenda" id="cal-agenda" aria-label="本月续费日程列表"></section>
+    </main>
+
+    <!-- Minimal Swiss Legend & Shortcut Footer -->
+    <footer class="cal-footer">
+      <div class="cal-legend">
+        <span class="legend-item"><i class="legend-swatch legend-swatch--solid"></i>当期续费</span>
+        <span class="legend-item"><i class="legend-swatch legend-swatch--dashed"></i>未来周期预计</span>
+        <span class="legend-item"><i class="legend-swatch legend-swatch--urgent"></i>提醒窗口 / 已过期</span>
+        <span class="legend-item" id="cal-active-count-text">共 0 台运行中服务器</span>
+      </div>
+      <div class="cal-shortcuts">
+        <span><kbd>←</kbd><kbd>→</kbd> 切月</span>
+        <span><kbd>T</kbd> 今天</span>
+        <span><kbd>N</kbd> 添加服务器</span>
+        <span><kbd>Esc</kbd> 关闭面板</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- =====================================================================
+       MODAL 1: Server Create / Edit / Renew
+       ===================================================================== -->
+  <div class="modal-backdrop" id="modal-server" hidden aria-modal="true" role="dialog" aria-labelledby="server-modal-title">
+    <div class="modal-panel modal-panel--lg">
+      <header class="panel-header">
+        <div>
+          <span class="panel-eyebrow">SERVER RECORD</span>
+          <h2 class="panel-title" id="server-modal-title">添加服务器</h2>
+        </div>
+        <button type="button" class="btn-close" data-close="modal-server" aria-label="关闭">×</button>
+      </header>
+
+      <form id="form-server" class="panel-body">
+        <input type="hidden" id="srv-id" />
+
+        <!-- Quick Renew Banner (visible in edit mode) -->
+        <div class="renew-banner" id="srv-renew-banner" hidden>
+          <div class="renew-banner-info">
+            <span class="renew-banner-label">快捷续费操作</span>
+            <span class="renew-banner-desc" id="srv-renew-desc">续费完成后，一键将到期日期顺延一个周期</span>
+          </div>
+          <button type="button" class="btn btn-accent" id="btn-mark-renewed">标记已续费 (+1周期)</button>
+        </div>
+
+        <div class="form-grid">
+          <div class="field">
+            <label for="srv-calendar-id">所属日历表 *</label>
+            <select id="srv-calendar-id" required></select>
+          </div>
+          <div class="field">
+            <label for="srv-name">服务器名称 *</label>
+            <input type="text" id="srv-name" required placeholder="例如：日本东京 BGP 生产节点" maxlength="100" />
+          </div>
+
+          <div class="field">
+            <label for="srv-provider">服务商</label>
+            <input type="text" id="srv-provider" placeholder="例如：阿里云 / Vultr / Hetzner" maxlength="80" />
+          </div>
+          <div class="field">
+            <label for="srv-region">地区 / 机房</label>
+            <input type="text" id="srv-region" placeholder="例如：Tokyo / HK / Frankfurt" maxlength="80" />
+          </div>
+
+          <div class="field">
+            <label for="srv-ip">IP / 主机标识</label>
+            <input type="text" id="srv-ip" placeholder="例如：45.32.x.x 或 node-01" maxlength="80" />
+          </div>
+          <div class="field">
+            <label for="srv-status">状态</label>
+            <select id="srv-status">
+              <option value="active">运行中 (计入消费与提醒)</option>
+              <option value="paused">已暂停 (不计入消费与提醒)</option>
+              <option value="cancelled">已取消 / 退订</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-section-rule">
+          <span>费用与续费周期</span>
+          <span class="monthly-preview-badge" id="srv-monthly-preview">折合月均: --</span>
+        </div>
+
+        <div class="form-grid form-grid--3">
+          <div class="field">
+            <label for="srv-amount">续费金额 *</label>
+            <input type="number" id="srv-amount" required min="0" step="0.01" placeholder="0.00" />
+          </div>
+          <div class="field">
+            <label for="srv-currency">币种</label>
+            <select id="srv-currency">
+              <option value="CNY">CNY (¥ 人民币)</option>
+              <option value="USD">USD ($ 美元)</option>
+              <option value="EUR">EUR (€ 欧元)</option>
+              <option value="HKD">HKD (HK$ 港币)</option>
+              <option value="GBP">GBP (£ 英镑)</option>
+              <option value="JPY">JPY (¥ 日元)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="srv-billing-cycle">续费周期</label>
+            <select id="srv-billing-cycle">
+              <option value="monthly">按月 (1个月)</option>
+              <option value="quarterly">按季 (3个月)</option>
+              <option value="semiannual">半年 (6个月)</option>
+              <option value="yearly">按年 (12个月)</option>
+              <option value="biennial">两年 (24个月)</option>
+              <option value="triennial">三年 (36个月)</option>
+              <option value="custom_days">自定义天数</option>
+              <option value="custom_months">自定义月数</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-grid">
+          <div class="field" id="srv-custom-interval-wrap" hidden>
+            <label for="srv-custom-interval" id="srv-custom-interval-label">自定义间隔天数 *</label>
+            <input type="number" id="srv-custom-interval" min="1" max="3650" step="1" placeholder="例如：30" />
+          </div>
+          <div class="field">
+            <label for="srv-next-renewal-date">下次续费日期 *</label>
+            <input type="date" id="srv-next-renewal-date" required />
+          </div>
+          <div class="field">
+            <label for="srv-remind-days-override">提前提醒天数覆盖</label>
+            <input type="number" id="srv-remind-days-override" min="0" max="60" step="1" placeholder="留空则使用全局默认 (2天)" />
+          </div>
+        </div>
+
+        <div class="form-checks">
+          <label class="check-label">
+            <input type="checkbox" id="srv-remind-enabled" checked />
+            <span>启用 Telegram 到期提醒</span>
+          </label>
+          <label class="check-label">
+            <input type="checkbox" id="srv-auto-renew" />
+            <span>已开启自动续费</span>
+          </label>
+        </div>
+
+        <div class="form-grid">
+          <div class="field form-span-2">
+            <label for="srv-renewal-url">续费 / 控制台链接</label>
+            <input type="url" id="srv-renewal-url" placeholder="https://console.example.com/billing" />
+          </div>
+          <div class="field form-span-2">
+            <label for="srv-notes">备注</label>
+            <textarea id="srv-notes" rows="2" placeholder="配置规格、优惠码或续费注意事项..."></textarea>
+          </div>
+        </div>
+
+        <footer class="panel-footer">
+          <button type="button" class="btn btn-danger-outline" id="btn-delete-server" hidden>删除服务器</button>
+          <div class="panel-footer-right">
+            <button type="button" class="btn btn-outline" data-close="modal-server">取消</button>
+            <button type="submit" class="btn btn-primary" id="btn-save-server">保存服务器</button>
+          </div>
+        </footer>
+      </form>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       MODAL 2: Calendar Create / Edit / Delete
+       ===================================================================== -->
+  <div class="modal-backdrop" id="modal-calendar" hidden aria-modal="true" role="dialog" aria-labelledby="calendar-modal-title">
+    <div class="modal-panel modal-panel--sm">
+      <header class="panel-header">
+        <div>
+          <span class="panel-eyebrow">CALENDAR TABLE</span>
+          <h2 class="panel-title" id="calendar-modal-title">新建续费日历表</h2>
+        </div>
+        <button type="button" class="btn-close" data-close="modal-calendar" aria-label="关闭">×</button>
+      </header>
+
+      <form id="form-calendar" class="panel-body">
+        <input type="hidden" id="cal-edit-id" />
+
+        <div class="field">
+          <label for="cal-edit-name">日历表名称 *</label>
+          <input type="text" id="cal-edit-name" required placeholder="例如：生产集群 / 个人节点 / 域名服务" maxlength="60" />
+        </div>
+
+        <div class="field">
+          <label for="cal-edit-desc">说明</label>
+          <input type="text" id="cal-edit-desc" placeholder="简短描述此日历表的服务器用途" maxlength="140" />
+        </div>
+
+        <div class="field">
+          <label>瑞士色标</label>
+          <div class="swatch-row" id="cal-color-swatches">
+            <button type="button" class="color-swatch" data-color="#111111" style="--swatch:#111111" title="碳黑 #111111"></button>
+            <button type="button" class="color-swatch" data-color="#E1251B" style="--swatch:#E1251B" title="瑞士红 #E1251B"></button>
+            <button type="button" class="color-swatch" data-color="#0047AB" style="--swatch:#0047AB" title="钴蓝 #0047AB"></button>
+            <button type="button" class="color-swatch" data-color="#0A7A4B" style="--swatch:#0A7A4B" title="信号绿 #0A7A4B"></button>
+            <button type="button" class="color-swatch" data-color="#B45309" style="--swatch:#B45309" title="赭石 #B45309"></button>
+            <button type="button" class="color-swatch" data-color="#6D28D9" style="--swatch:#6D28D9" title="群青紫 #6D28D9"></button>
+            <input type="color" id="cal-edit-color" value="#111111" class="color-input-native" title="自定义十六进制色值" />
+            <code class="color-hex-label" id="cal-edit-color-hex">#111111</code>
+          </div>
+        </div>
+
+        <div class="cal-css-shortcut-box" id="cal-css-shortcut-box" hidden>
+          <div>
+            <strong>此日历专属 CSS</strong>
+            <p class="field-hint">可在自定义 CSS 工作室中为该日历单独覆写配色与网格样式。</p>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-open-cal-css">打开样式编辑</button>
+        </div>
+
+        <footer class="panel-footer">
+          <button type="button" class="btn btn-danger-outline" id="btn-delete-calendar" hidden>删除日历表</button>
+          <div class="panel-footer-right">
+            <button type="button" class="btn btn-outline" data-close="modal-calendar">取消</button>
+            <button type="submit" class="btn btn-primary" id="btn-save-calendar">保存日历</button>
+          </div>
+        </footer>
+      </form>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       MODAL 3: Day Detail Popover (for +N more or inspecting a day)
+       ===================================================================== -->
+  <div class="modal-backdrop" id="modal-day" hidden aria-modal="true" role="dialog" aria-labelledby="day-modal-title">
+    <div class="modal-panel modal-panel--md">
+      <header class="panel-header">
+        <div>
+          <span class="panel-eyebrow" id="day-modal-eyebrow">DAILY SCHEDULE</span>
+          <h2 class="panel-title" id="day-modal-title">----</h2>
+        </div>
+        <button type="button" class="btn-close" data-close="modal-day" aria-label="关闭">×</button>
+      </header>
+      <div class="panel-body">
+        <div class="day-modal-summary" id="day-modal-summary"></div>
+        <div class="day-modal-list" id="day-modal-list"></div>
+      </div>
+      <footer class="panel-footer">
+        <button type="button" class="btn btn-primary" id="btn-day-add-server">+ 在此日添加服务器</button>
+        <button type="button" class="btn btn-outline" data-close="modal-day">关闭</button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       DRAWER 1: Non-Blocking Live Custom CSS Studio
+       ===================================================================== -->
+  <aside class="drawer drawer--docked" id="drawer-css" hidden aria-label="自定义 CSS 样式工作室">
+    <header class="panel-header">
+      <div>
+        <span class="panel-eyebrow">LIVE STYLE STUDIO</span>
+        <h2 class="panel-title">自定义 CSS 风格</h2>
+      </div>
+      <button type="button" class="btn-close" data-close="drawer-css" aria-label="关闭">×</button>
+    </header>
+
+    <div class="drawer-scroll">
+      <!-- Scope Switcher: Global vs Active Calendar -->
+      <div class="seg-tabs" id="css-scope-tabs" role="tablist">
+        <button type="button" class="seg-tab seg-tab--active" id="css-scope-global" data-scope="global">全局 CSS</button>
+        <button type="button" class="seg-tab" id="css-scope-calendar" data-scope="calendar">当前日历专属 CSS</button>
+      </div>
+      <p class="field-hint" id="css-scope-hint">修改即刻实时预览于左侧日历，点击「保存样式」后持久化到数据库。</p>
+
+      <!-- Curated Presets -->
+      <div class="drawer-section" id="css-presets-section">
+        <div class="section-heading">
+          <span>风格预设</span>
+          <span class="section-meta">4套精选瑞士/建筑主题</span>
+        </div>
+        <div class="preset-grid" id="css-preset-grid"></div>
+      </div>
+
+      <!-- Live CSS Editor -->
+      <div class="drawer-section">
+        <div class="section-heading">
+          <label for="css-editor" id="css-editor-label">自定义 CSS 代码 (实时生效)</label>
+          <div class="inline-actions">
+            <button type="button" class="btn-link" id="btn-css-import">导入 .css</button>
+            <button type="button" class="btn-link" id="btn-css-export">导出 .css</button>
+            <input type="file" id="input-css-file" accept=".css,text/css,text/plain" hidden />
+          </div>
+        </div>
+        <textarea
+          id="css-editor"
+          class="code-editor"
+          spellcheck="false"
+          autocomplete="off"
+          autocapitalize="off"
+          rows="13"
+          placeholder="/* 在此输入任意 CSS，支持覆写 :root 变量或 .cal-* 类名 */"
+        ></textarea>
+      </div>
+
+      <!-- Collapsible CSS Variables & Class Reference -->
+      <details class="css-reference" id="css-reference">
+        <summary>CSS 变量与类名速查表（点击芯片快速插入）</summary>
+        <div class="css-ref-body">
+          <div class="css-ref-group">
+            <span class="css-ref-title">:root 设计变量</span>
+            <div class="token-chips" id="css-var-chips"></div>
+          </div>
+          <div class="css-ref-group">
+            <span class="css-ref-title">核心语义类名</span>
+            <div class="token-chips" id="css-class-chips"></div>
+          </div>
+        </div>
+      </details>
+    </div>
+
+    <footer class="panel-footer">
+      <button type="button" class="btn btn-outline" id="btn-css-reset">恢复默认</button>
+      <div class="panel-footer-right">
+        <button type="button" class="btn btn-outline" data-close="drawer-css">关闭</button>
+        <button type="button" class="btn btn-primary" id="btn-css-save">保存样式</button>
+      </div>
+    </footer>
+  </aside>
+
+  <!-- =====================================================================
+       DRAWER 2: Telegram Bot Reminder & Delivery Logs
+       ===================================================================== -->
+  <div class="drawer-backdrop" id="drawer-telegram" hidden aria-modal="true" role="dialog" aria-labelledby="tg-drawer-title">
+    <aside class="drawer drawer--wide">
+      <header class="panel-header">
+        <div>
+          <span class="panel-eyebrow">TELEGRAM BOT REMINDER</span>
+          <h2 class="panel-title" id="tg-drawer-title">Telegram 到期提醒配置</h2>
+        </div>
+        <button type="button" class="btn-close" data-close="drawer-telegram" aria-label="关闭">×</button>
+      </header>
+
+      <div class="drawer-scroll">
+        <form id="form-telegram" class="drawer-form">
+          <div class="tg-toggle-bar">
+            <label class="check-label check-label--strong">
+              <input type="checkbox" id="tg-enabled" />
+              <span>启用自动到期提醒</span>
+            </label>
+            <span class="tg-config-badge" id="tg-config-badge">未配置</span>
+          </div>
+
+          <div class="field">
+            <div class="label-row">
+              <label for="tg-bot-token">Bot Token (通过 @BotFather 获取)</label>
+              <button type="button" class="btn-link btn-link--danger" id="btn-tg-clear-token" hidden>清除已保存 Token</button>
+            </div>
+            <input type="password" id="tg-bot-token" autocomplete="new-password" placeholder="123456789:AAHxxxxxxxxxxxxxxxxxxxxxxxxxxxx" />
+            <p class="field-hint" id="tg-token-hint">留空保存将保留现有 Token；如需更换请直接粘贴新 Token。</p>
+          </div>
+
+          <div class="form-grid">
+            <div class="field">
+              <label for="tg-chat-id">Chat ID *</label>
+              <input type="text" id="tg-chat-id" placeholder="个人数字 ID 或群组 -100xxxx" />
+            </div>
+            <div class="field">
+              <label for="tg-remind-days">提前提醒天数</label>
+              <input type="number" id="tg-remind-days" min="0" max="60" value="2" />
+            </div>
+
+            <div class="field">
+              <label for="tg-daily-time">每日检查时间</label>
+              <input type="time" id="tg-daily-time" value="09:00" />
+            </div>
+            <div class="field">
+              <label for="tg-timezone">时区</label>
+              <select id="tg-timezone">
+                <option value="Asia/Shanghai">Asia/Shanghai (UTC+8)</option>
+                <option value="Asia/Hong_Kong">Asia/Hong_Kong (UTC+8)</option>
+                <option value="Asia/Taipei">Asia/Taipei (UTC+8)</option>
+                <option value="Asia/Tokyo">Asia/Tokyo (UTC+9)</option>
+                <option value="Asia/Singapore">Asia/Singapore (UTC+8)</option>
+                <option value="UTC">UTC (UTC+0)</option>
+                <option value="America/Los_Angeles">America/Los_Angeles</option>
+                <option value="America/New_York">America/New_York</option>
+                <option value="Europe/London">Europe/London</option>
+                <option value="Europe/Berlin">Europe/Berlin</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="tg-schedule-note" id="tg-schedule-note">
+            调度说明：Cloudflare Workers 部署下，Cron Triggers (<code>*/15 * * * *</code>) 每 15 分钟自动巡检，到达设定的每日检查时间与时区后触发推送并按周期严格去重；Node.js 自托管部署每分钟自动检查。
+          </div>
+
+          <div class="field">
+            <label for="tg-api-base">Telegram API 代理地址 (选填)</label>
+            <input type="url" id="tg-api-base" placeholder="https://api.telegram.org" />
+            <p class="field-hint">国内服务器无法直连时，可填写自建反代地址（例如 Cloudflare Workers 反代）。</p>
+          </div>
+
+          <div class="form-checks">
+            <label class="check-label">
+              <input type="checkbox" id="tg-catch-up" checked />
+              <span>开启补发窗口（剩余 0 ~ 提前天数 内未发送过的也会补发，防止宕机漏报）</span>
+            </label>
+          </div>
+
+          <details class="tg-template-details">
+            <summary>自定义消息模板（留空使用默认瑞士中文模板）</summary>
+            <div class="field" style="margin-top: 10px;">
+              <textarea
+                id="tg-message-template"
+                rows="4"
+                class="code-editor code-editor--sm"
+                placeholder="可用占位符：{{server_name}} {{calendar_name}} {{provider}} {{due_date}} {{days_left}} {{amount}} {{currency}} {{cycle}} {{url}} {{notes}}"
+              ></textarea>
+              <p class="field-hint">支持 HTML 标签 &lt;b&gt; &lt;code&gt;，变量内容会自动转义。</p>
+            </div>
+          </details>
+
+          <div class="tg-actions-grid">
+            <button type="submit" class="btn btn-primary" id="btn-tg-save">保存配置</button>
+            <button type="button" class="btn btn-outline" id="btn-tg-test">发送测试消息</button>
+            <button type="button" class="btn btn-outline" id="btn-tg-dryrun">预览到期名单</button>
+            <button type="button" class="btn btn-accent" id="btn-tg-run-now">立即检查并发送</button>
+          </div>
+
+          <div class="inline-feedback" id="tg-feedback" hidden></div>
+          <div class="dryrun-results" id="tg-dryrun-results" hidden></div>
+        </form>
+
+        <div class="drawer-section">
+          <div class="section-heading">
+            <span>提醒发送记录</span>
+            <button type="button" class="btn-link" id="btn-tg-refresh-logs">刷新记录</button>
+          </div>
+          <div class="table-wrap">
+            <table class="swiss-table" id="tg-logs-table">
+              <thead>
+                <tr>
+                  <th>时间</th>
+                  <th>服务器</th>
+                  <th>到期日</th>
+                  <th>状态</th>
+                </tr>
+              </thead>
+              <tbody id="tg-logs-tbody">
+                <tr><td colspan="4" class="table-empty">暂无提醒记录</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- =====================================================================
+       DRAWER 3: Spend Analytics, 12-Month Forecast, FX Rates & Data Tools
+       ===================================================================== -->
+  <div class="drawer-backdrop" id="drawer-analytics" hidden aria-modal="true" role="dialog" aria-labelledby="analytics-drawer-title">
+    <aside class="drawer drawer--wide">
+      <header class="panel-header">
+        <div>
+          <span class="panel-eyebrow">SPEND ANALYTICS &amp; SETTINGS</span>
+          <h2 class="panel-title" id="analytics-drawer-title">消费统计、汇率与数据管理</h2>
+        </div>
+        <button type="button" class="btn-close" data-close="drawer-analytics" aria-label="关闭">×</button>
+      </header>
+
+      <div class="drawer-scroll">
+        <!-- Headline Metrics -->
+        <div class="analytics-kpi-grid" id="analytics-kpi-grid"></div>
+
+        <!-- Per-Calendar Breakdown -->
+        <div class="drawer-section">
+          <div class="section-heading">
+            <span>各日历表月均消费拆解</span>
+            <span class="section-meta" id="analytics-base-label">基准币种: CNY</span>
+          </div>
+          <div class="breakdown-list" id="analytics-by-calendar"></div>
+        </div>
+
+        <!-- Per-Currency Summary -->
+        <div class="drawer-section">
+          <div class="section-heading">
+            <span>原始币种分布</span>
+            <span class="section-meta">运行中服务器月均折算</span>
+          </div>
+          <div class="currency-pills" id="analytics-by-currency"></div>
+        </div>
+
+        <!-- 12-Month Cashflow Forecast Bar Chart -->
+        <div class="drawer-section">
+          <div class="section-heading">
+            <span>未来 12 个月续费现金流预测</span>
+            <span class="section-meta">按实付账单月份统计</span>
+          </div>
+          <div class="forecast-chart" id="analytics-forecast-chart"></div>
+        </div>
+
+        <!-- FX Rates & Base Currency Settings -->
+        <div class="drawer-section">
+          <div class="section-heading">
+            <span>基准币种与汇率换算</span>
+            <span class="section-meta">相对人民币 (CNY) 基准率</span>
+          </div>
+          <form id="form-fx" class="fx-form">
+            <div class="field">
+              <label for="fx-base-currency">展示基准币种</label>
+              <select id="fx-base-currency">
+                <option value="CNY">CNY (¥ 人民币)</option>
+                <option value="USD">USD ($ 美元)</option>
+                <option value="EUR">EUR (€ 欧元)</option>
+                <option value="HKD">HKD (HK$ 港币)</option>
+                <option value="GBP">GBP (£ 英镑)</option>
+                <option value="JPY">JPY (¥ 日元)</option>
+              </select>
+            </div>
+            <div class="fx-rates-grid">
+              <div class="field"><label for="fx-rate-CNY">1 CNY =</label><input type="number" step="any" min="0.00001" id="fx-rate-CNY" readonly /></div>
+              <div class="field"><label for="fx-rate-USD">1 USD =</label><input type="number" step="any" min="0.00001" id="fx-rate-USD" /></div>
+              <div class="field"><label for="fx-rate-EUR">1 EUR =</label><input type="number" step="any" min="0.00001" id="fx-rate-EUR" /></div>
+              <div class="field"><label for="fx-rate-HKD">1 HKD =</label><input type="number" step="any" min="0.00001" id="fx-rate-HKD" /></div>
+              <div class="field"><label for="fx-rate-GBP">1 GBP =</label><input type="number" step="any" min="0.00001" id="fx-rate-GBP" /></div>
+              <div class="field"><label for="fx-rate-JPY">1 JPY =</label><input type="number" step="any" min="0.00001" id="fx-rate-JPY" /></div>
+            </div>
+            <div class="fx-sync-box">
+              <label class="check-label">
+                <input type="checkbox" id="fx-auto-update" checked />
+                <span>自动更新汇率（每 24 小时免费 API 同步）</span>
+              </label>
+              <p class="fx-sync-status" id="fx-sync-status">尚未同步 · 点击立即刷新</p>
+            </div>
+            <div class="fx-form-footer">
+              <button type="button" class="btn btn-outline btn-sm" id="btn-fx-refresh">立即刷新实时汇率</button>
+              <button type="submit" class="btn btn-primary btn-sm" id="btn-fx-save">保存汇率并重算</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Data Backup / Restore / Reset Demo -->
+        <div class="drawer-section">
+          <div class="section-heading">
+            <span>数据备份与迁移</span>
+            <span class="section-meta">JSON 格式</span>
+          </div>
+          <div class="data-actions-row">
+            <button type="button" class="btn btn-outline btn-sm" id="btn-export-json">导出 JSON 备份</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-import-merge">导入 (合并)</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-import-replace">导入 (覆盖)</button>
+            <button type="button" class="btn btn-danger-outline btn-sm" id="btn-reset-demo">重置演示数据</button>
+            <input type="file" id="input-import-json" accept=".json,application/json" hidden />
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- =====================================================================
+       AUTH LOCK OVERLAY (shown only when APP_PASSWORD is enabled)
+       ===================================================================== -->
+  <div class="auth-overlay" id="auth-overlay" hidden aria-modal="true" role="dialog" aria-labelledby="auth-overlay-title">
+    <div class="auth-card">
+      <div class="auth-header">
+        <span class="cal-eyebrow">SERVER RENEWAL CALENDAR</span>
+        <h2 class="auth-title" id="auth-overlay-title">访问验证</h2>
+        <p class="auth-subtitle">当前日历已启用密码保护，请输入访问密码以解锁。</p>
+      </div>
+      <form id="form-auth-login" class="auth-form">
+        <div class="field">
+          <label for="auth-password-input">访问密码</label>
+          <input
+            type="password"
+            id="auth-password-input"
+            autocomplete="current-password"
+            required
+            placeholder="请输入访问密码"
+          />
+        </div>
+        <p class="auth-error" id="auth-error" hidden></p>
+        <button type="submit" class="btn btn-primary auth-submit" id="btn-auth-submit">解锁日历</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Notification Region -->
+  <div class="toast-region" id="toast-region" aria-live="polite"></div>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,2165 @@
+/* ==========================================================================
+   Server Renewal Calendar — White Swiss International Typographic Style
+   Default Theme (白色瑞士国际主义风格)
+   Zero gradients · Zero drop-shadows on calendar · Sharp grid geometry
+   ========================================================================== */
+
+:root {
+  --bg-page: #FFFFFF;
+  --bg-surface: #FFFFFF;
+  --bg-outside: #F7F7F5;
+  --bg-header: #F7F7F5;
+  --ink-primary: #0A0A0A;
+  --ink-secondary: #555550;
+  --ink-muted: #8E8E87;
+  --accent: #E1251B;
+  --accent-ink: #FFFFFF;
+  --border-strong: #0A0A0A;
+  --border-grid: #E2E2DC;
+  --radius: 0px;
+  --font-sans: "Helvetica Neue", "Inter", "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", Arial, sans-serif;
+  --font-mono: "SFMono-Regular", "JetBrains Mono", "Fira Code", Menlo, Consolas, monospace;
+  --cell-min-height: 132px;
+  --chip-bg: #FFFFFF;
+  --chip-border: #DADAD3;
+  --chip-hover: #F2F2EC;
+  --chip-urgent-bg: #FFF2F1;
+  --chip-urgent-border: #E1251B;
+  --today-bar-height: 3px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background: var(--bg-page);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-variant-numeric: tabular-nums;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* ==========================================================================
+   1. Full-Viewport Architectural Shell
+   ========================================================================== */
+
+.app-shell {
+  width: 100%;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  padding: 0 24px 28px;
+  background: var(--bg-page);
+  transition: padding-right 180ms ease;
+}
+
+.app-shell.is-css-studio-open {
+  padding-right: 468px;
+}
+
+/* ==========================================================================
+   2. Top Swiss Masthead (.cal-header)
+   ========================================================================== */
+
+.cal-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 20px 0 16px;
+  border-bottom: 2px solid var(--border-strong);
+  background: var(--bg-page);
+}
+
+.cal-masthead-left {
+  display: flex;
+  align-items: flex-end;
+  gap: 18px;
+  min-width: 0;
+}
+
+.cal-month-num {
+  font-size: clamp(3rem, 5.4vw, 4.6rem);
+  font-weight: 800;
+  line-height: 0.84;
+  letter-spacing: -0.055em;
+  color: var(--ink-primary);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.cal-month-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-bottom: 2px;
+}
+
+.cal-eyebrow {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+
+.cal-year-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.cal-year-label {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+  color: var(--ink-primary);
+}
+
+.cal-nav {
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.cal-nav .btn {
+  border: none;
+  border-radius: 0;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+  background: var(--bg-surface);
+}
+
+.cal-nav .btn + .btn {
+  border-left: 1px solid var(--border-grid);
+}
+
+.cal-nav .btn:hover {
+  background: var(--chip-hover);
+}
+
+.cal-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* ==========================================================================
+   3. Swiss Utilitarian Buttons
+   ========================================================================== */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 13px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.btn:hover {
+  background: var(--chip-hover);
+}
+
+.btn:focus-visible,
+.cal-tab:focus-visible,
+.renewal-chip:focus-visible,
+.kpi-bar:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: var(--ink-primary);
+  color: var(--bg-surface);
+  border-color: var(--ink-primary);
+}
+
+.btn-primary:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.btn-accent {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+}
+
+.btn-accent:hover {
+  background: var(--ink-primary);
+  border-color: var(--ink-primary);
+  color: var(--bg-surface);
+}
+
+.btn-outline {
+  background: var(--bg-surface);
+  border-color: var(--border-grid);
+  color: var(--ink-primary);
+}
+
+.btn-outline:hover {
+  border-color: var(--border-strong);
+  background: var(--chip-hover);
+}
+
+.btn-danger-outline {
+  background: transparent;
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.btn-danger-outline:hover {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.btn-ghost {
+  background: transparent;
+  border-color: transparent;
+}
+
+.btn-icon {
+  min-width: 30px;
+  padding: 0 8px;
+}
+
+.btn-sm {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.btn-plus {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.btn-link {
+  border: none;
+  background: none;
+  padding: 2px 4px;
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.btn-link:hover {
+  color: var(--ink-primary);
+}
+
+.btn-link--danger {
+  color: var(--accent);
+}
+
+.btn-close {
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--border-grid);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font-size: 20px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.btn-close:hover {
+  border-color: var(--border-strong);
+  background: var(--ink-primary);
+  color: var(--bg-surface);
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  display: inline-block;
+  border-radius: var(--radius);
+  flex-shrink: 0;
+}
+
+.status-dot--on {
+  background: #0A7A4B;
+}
+
+.status-dot--warn {
+  background: var(--accent);
+}
+
+.status-dot--off {
+  background: var(--ink-muted);
+}
+
+.css-active-indicator {
+  width: 6px;
+  height: 6px;
+  background: var(--accent);
+  display: inline-block;
+}
+
+/* ==========================================================================
+   4. Multi-Calendar Switcher + Inline Swiss KPI Strip (.cal-subbar)
+   ========================================================================== */
+
+.cal-subbar {
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 16px;
+  background: var(--bg-header);
+  border-left: 1px solid var(--border-grid);
+  border-right: 1px solid var(--border-grid);
+  border-bottom: 1px solid var(--border-strong);
+  min-height: 52px;
+}
+
+.cal-tabs-wrap {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.cal-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+}
+
+.cal-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  min-height: 50px;
+  border: none;
+  border-right: 1px solid var(--border-grid);
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.cal-tab:hover {
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+}
+
+.cal-tab--active {
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font-weight: 700;
+  box-shadow: inset 0 -3px 0 0 var(--tab-color, var(--border-strong));
+}
+
+.cal-tab-swatch {
+  width: 8px;
+  height: 8px;
+  background: var(--tab-color, var(--ink-primary));
+  border-radius: var(--radius);
+  flex-shrink: 0;
+}
+
+.cal-tab-count {
+  font-size: 11px;
+  font-family: var(--font-mono);
+  color: var(--ink-muted);
+  padding: 1px 4px;
+  border: 1px solid var(--border-grid);
+  background: var(--bg-header);
+}
+
+.cal-tab--active .cal-tab-count {
+  color: var(--ink-primary);
+  border-color: var(--border-grid);
+}
+
+.cal-tab-edit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-left: 2px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 12px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.cal-tab:hover .cal-tab-edit,
+.cal-tab--active .cal-tab-edit,
+.cal-tab-edit:focus-visible {
+  opacity: 1;
+}
+
+.cal-tab-edit:hover {
+  color: var(--ink-primary);
+  border-color: var(--border-strong);
+  background: var(--bg-header);
+}
+
+.cal-tab-add {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 13px;
+  border: none;
+  border-right: 1px solid var(--border-grid);
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cal-tab-add:hover {
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+}
+
+/* Inline Swiss KPI Strip */
+.kpi-bar {
+  display: flex;
+  align-items: stretch;
+  flex-shrink: 0;
+  cursor: pointer;
+  background: var(--bg-surface);
+}
+
+.kpi-bar:hover {
+  background: var(--chip-hover);
+}
+
+.kpi-item {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 6px 16px;
+  border-left: 1px solid var(--border-grid);
+  min-width: 112px;
+}
+
+.kpi-label {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+  line-height: 1.2;
+}
+
+.kpi-value-row {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.kpi-value {
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--ink-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.kpi-item--primary .kpi-value {
+  font-size: 17px;
+}
+
+.kpi-unit,
+.kpi-sub {
+  font-size: 11px;
+  color: var(--ink-secondary);
+  font-weight: 500;
+}
+
+.kpi-item--alert.is-urgent {
+  background: var(--chip-urgent-bg);
+  border-left-color: var(--chip-urgent-border);
+}
+
+.kpi-item--alert.is-urgent .kpi-label,
+.kpi-item--alert.is-urgent .kpi-value,
+.kpi-item--alert.is-urgent .kpi-sub {
+  color: var(--accent);
+}
+
+/* ==========================================================================
+   5. Full-Width 7-Column Architectural Calendar Canvas
+   ========================================================================== */
+
+.cal-canvas {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  border-left: 1px solid var(--border-grid);
+  border-right: 1px solid var(--border-grid);
+  border-bottom: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+}
+
+.cal-weekday {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border-right: 1px solid var(--border-grid);
+}
+
+.cal-weekday:last-child {
+  border-right: none;
+}
+
+.wd-cn {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.wd-en {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--ink-muted);
+}
+
+.cal-weekday--weekend .wd-cn {
+  color: var(--ink-secondary);
+}
+
+/* 1px hairline grid via CSS Grid gap */
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--border-grid);
+  border-left: 1px solid var(--border-grid);
+  border-right: 1px solid var(--border-grid);
+  border-bottom: 2px solid var(--border-strong);
+  flex: 1 1 auto;
+}
+
+.cal-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: var(--cell-min-height, 132px);
+  padding: 8px 8px 9px;
+  background: var(--bg-surface);
+  min-width: 0;
+}
+
+.cal-cell--outside {
+  background: var(--bg-outside);
+}
+
+.cal-cell--today {
+  box-shadow: inset 0 var(--today-bar-height, 3px) 0 0 var(--accent);
+}
+
+.cal-cell-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 24px;
+}
+
+.cal-day-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cal-day-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink-primary);
+  font-variant-numeric: tabular-nums;
+  border-radius: var(--radius);
+}
+
+.cal-cell--outside .cal-day-num {
+  color: var(--ink-muted);
+  font-weight: 500;
+}
+
+.cal-cell--today .cal-day-num {
+  background: var(--accent);
+  color: var(--accent-ink);
+  padding: 0 6px;
+  font-weight: 800;
+}
+
+.cal-today-tag {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+}
+
+.cal-day-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.cal-day-total {
+  font-size: 11px;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+}
+
+.cal-cell-add {
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--border-grid);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  font-size: 14px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 100ms ease, background-color 100ms ease, color 100ms ease, border-color 100ms ease;
+}
+
+.cal-cell:hover .cal-cell-add,
+.cal-cell:focus-within .cal-cell-add {
+  opacity: 1;
+}
+
+.cal-cell-add:hover {
+  background: var(--ink-primary);
+  border-color: var(--ink-primary);
+  color: var(--bg-surface);
+}
+
+.cal-cell-events {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+/* ==========================================================================
+   6. Swiss Typographic Renewal Ticket (.renewal-chip)
+   ========================================================================== */
+
+.renewal-chip {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 6px 5px 7px;
+  text-align: left;
+  background: var(--chip-bg);
+  border: 1px solid var(--chip-border);
+  border-left: 3px solid var(--cal-color, var(--ink-primary));
+  border-radius: var(--radius);
+  color: var(--ink-primary);
+  cursor: pointer;
+  transition: background-color 100ms ease, border-color 100ms ease;
+}
+
+.renewal-chip:hover {
+  background: var(--chip-hover);
+  border-color: var(--border-strong);
+  border-left-color: var(--cal-color, var(--ink-primary));
+}
+
+.renewal-chip--urgent {
+  background: var(--chip-urgent-bg);
+  border-color: var(--chip-urgent-border);
+  border-left-color: var(--accent);
+}
+
+.renewal-chip--urgent:hover {
+  background: var(--chip-urgent-bg);
+  border-color: var(--accent);
+}
+
+.renewal-chip--overdue {
+  background: var(--chip-urgent-bg);
+  border-color: var(--accent);
+  border-left: 3px solid var(--accent);
+}
+
+.renewal-chip--projected {
+  border-style: dashed;
+  border-left-style: solid;
+  opacity: 0.86;
+}
+
+.renewal-chip--paused {
+  opacity: 0.58;
+  border-style: dotted;
+  border-left-style: solid;
+}
+
+.chip-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.chip-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.renewal-chip--paused .chip-name {
+  text-decoration: line-through;
+}
+
+.chip-price {
+  font-size: 11.5px;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--ink-primary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.chip-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 10px;
+  color: var(--ink-muted);
+  line-height: 1.2;
+}
+
+.chip-provider {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chip-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.chip-badge {
+  display: inline-block;
+  padding: 1px 4px;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.2;
+  border-radius: var(--radius);
+}
+
+.chip-badge--urgent {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.chip-badge--projected {
+  border: 1px solid var(--border-grid);
+  color: var(--ink-secondary);
+  background: var(--bg-header);
+}
+
+.chip-badge--paused {
+  border: 1px solid var(--border-grid);
+  color: var(--ink-muted);
+}
+
+.cal-more-btn {
+  width: 100%;
+  padding: 3px 6px;
+  border: 1px dashed var(--border-grid);
+  border-radius: var(--radius);
+  background: var(--bg-header);
+  color: var(--ink-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+}
+
+.cal-more-btn:hover {
+  border-color: var(--border-strong);
+  color: var(--ink-primary);
+  background: var(--chip-hover);
+}
+
+/* Mobile Agenda Fallback (hidden on desktop) */
+.cal-agenda {
+  display: none;
+}
+
+/* ==========================================================================
+   7. Minimal Swiss Footer Legend
+   ========================================================================== */
+
+.cal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 12px 2px 0;
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+}
+
+.cal-legend {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend-swatch {
+  width: 14px;
+  height: 10px;
+  display: inline-block;
+  border: 1px solid var(--border-strong);
+  border-left-width: 3px;
+  background: var(--chip-bg);
+}
+
+.legend-swatch--dashed {
+  border-style: dashed;
+  border-left-style: solid;
+}
+
+.legend-swatch--urgent {
+  background: var(--chip-urgent-bg);
+  border-color: var(--accent);
+}
+
+.cal-shortcuts {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--ink-muted);
+  font-size: 11px;
+}
+
+.cal-shortcuts kbd {
+  display: inline-block;
+  padding: 1px 4px;
+  margin-right: 2px;
+  border: 1px solid var(--border-grid);
+  background: var(--bg-header);
+  color: var(--ink-primary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+/* ==========================================================================
+   8. Modals & Drawers
+   ========================================================================== */
+
+.modal-backdrop,
+.drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(10, 10, 10, 0.38);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.drawer-backdrop {
+  justify-content: flex-end;
+  padding: 0;
+}
+
+.modal-panel {
+  width: 100%;
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-surface);
+  border: 2px solid var(--border-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.modal-panel--sm {
+  max-width: 460px;
+}
+
+.modal-panel--md {
+  max-width: 560px;
+}
+
+.modal-panel--lg {
+  max-width: 720px;
+}
+
+.drawer {
+  width: min(452px, 95vw);
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-surface);
+  border-left: 2px solid var(--border-strong);
+}
+
+.drawer--wide {
+  width: min(560px, 96vw);
+}
+
+/* Non-blocking docked CSS Studio on right */
+.drawer--docked {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 80;
+  width: min(444px, 94vw);
+  background: var(--bg-surface);
+  border-left: 2px solid var(--border-strong);
+}
+
+.panel-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border-strong);
+  background: var(--bg-header);
+  flex-shrink: 0;
+}
+
+.panel-eyebrow {
+  display: block;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+
+.panel-title {
+  margin: 3px 0 0;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--ink-primary);
+}
+
+.panel-body {
+  padding: 18px 20px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.drawer-scroll {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 16px 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.panel-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 20px;
+  border-top: 1px solid var(--border-grid);
+  background: var(--bg-header);
+  flex-shrink: 0;
+}
+
+.panel-footer-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* ==========================================================================
+   9. Forms & Controls
+   ========================================================================== */
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.form-grid--3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.form-span-2 {
+  grid-column: span 2;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.field label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+  letter-spacing: 0.02em;
+}
+
+.label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.field input[type="text"],
+.field input[type="number"],
+.field input[type="date"],
+.field input[type="time"],
+.field input[type="url"],
+.field input[type="password"],
+.field select,
+.field textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border-grid);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font-size: 13px;
+  transition: border-color 120ms ease;
+}
+
+.field input:focus,
+.field select:focus,
+.field textarea:focus {
+  outline: none;
+  border-color: var(--border-strong);
+}
+
+.field input[readonly] {
+  background: var(--bg-outside);
+  color: var(--ink-muted);
+}
+
+.field-hint {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  line-height: 1.4;
+}
+
+.form-section-rule {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-grid);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-secondary);
+}
+
+.monthly-preview-badge {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-primary);
+  background: var(--bg-header);
+  border: 1px solid var(--border-grid);
+  padding: 2px 8px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.form-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 4px 0;
+}
+
+.check-label {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--ink-primary);
+  cursor: pointer;
+}
+
+.check-label input[type="checkbox"] {
+  margin-top: 2px;
+  accent-color: var(--ink-primary);
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+}
+
+.check-label--strong {
+  font-weight: 700;
+  font-size: 13.5px;
+}
+
+/* Quick Renew Banner */
+.renew-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-header);
+}
+
+.renew-banner-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.renew-banner-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-primary);
+}
+
+.renew-banner-desc {
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+
+/* Calendar Color Swatches */
+.swatch-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.color-swatch {
+  width: 26px;
+  height: 26px;
+  border: 2px solid transparent;
+  background: var(--swatch);
+  cursor: pointer;
+  padding: 0;
+}
+
+.color-swatch.is-selected {
+  outline: 2px solid var(--border-strong);
+  outline-offset: 2px;
+}
+
+.color-input-native {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border-grid);
+  background: none;
+  cursor: pointer;
+}
+
+.color-hex-label {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+
+.cal-css-shortcut-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-grid);
+  background: var(--bg-header);
+}
+
+/* ==========================================================================
+   10. Day Detail Modal
+   ========================================================================== */
+
+.day-modal-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border: 1px solid var(--border-grid);
+  background: var(--bg-header);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.day-modal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.day-modal-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-grid);
+  border-left: 4px solid var(--cal-color, var(--ink-primary));
+  background: var(--bg-surface);
+}
+
+.day-modal-item-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.day-modal-item-title {
+  font-weight: 700;
+  font-size: 13.5px;
+  color: var(--ink-primary);
+}
+
+.day-modal-item-meta {
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+}
+
+.day-modal-item-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.day-modal-price {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 13px;
+  text-align: right;
+}
+
+/* ==========================================================================
+   11. Custom CSS Studio Components
+   ========================================================================== */
+
+.seg-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  border: 1px solid var(--border-strong);
+}
+
+.seg-tab {
+  padding: 8px 10px;
+  border: none;
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.seg-tab + .seg-tab {
+  border-left: 1px solid var(--border-strong);
+}
+
+.seg-tab--active {
+  background: var(--ink-primary);
+  color: var(--bg-surface);
+}
+
+.seg-tab:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.drawer-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-strong);
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-primary);
+}
+
+.section-meta {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink-muted);
+}
+
+.inline-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.preset-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.preset-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  text-align: left;
+  border: 1px solid var(--border-grid);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.preset-card:hover {
+  border-color: var(--border-strong);
+  background: var(--chip-hover);
+}
+
+.preset-card--active {
+  border: 2px solid var(--accent);
+}
+
+.preset-swatches {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.preset-dot {
+  width: 14px;
+  height: 14px;
+  border: 1px solid rgba(0, 0, 0, 0.22);
+}
+
+.preset-name {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.preset-desc {
+  font-size: 11px;
+  color: var(--ink-secondary);
+  line-height: 1.35;
+}
+
+.code-editor {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-header);
+  color: var(--ink-primary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+  resize: vertical;
+  tab-size: 2;
+}
+
+.code-editor:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.code-editor--sm {
+  font-size: 11.5px;
+}
+
+.css-reference {
+  border: 1px solid var(--border-grid);
+  background: var(--bg-header);
+  padding: 10px 12px;
+}
+
+.css-reference summary {
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  color: var(--ink-primary);
+}
+
+.css-ref-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-grid);
+}
+
+.css-ref-title {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+  margin-bottom: 6px;
+}
+
+.token-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.token-chip {
+  padding: 3px 6px;
+  border: 1px solid var(--border-grid);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.token-chip:hover {
+  border-color: var(--border-strong);
+  background: var(--ink-primary);
+  color: var(--bg-surface);
+}
+
+/* ==========================================================================
+   12. Telegram Drawer & Logs Table
+   ========================================================================== */
+
+.drawer-form {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.tg-toggle-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-header);
+}
+
+.tg-config-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border: 1px solid var(--border-grid);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+}
+
+.tg-config-badge--ok {
+  border-color: #0A7A4B;
+  color: #0A7A4B;
+}
+
+.tg-config-badge--warn {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.tg-template-details {
+  border: 1px solid var(--border-grid);
+  padding: 8px 10px;
+  background: var(--bg-header);
+}
+
+.tg-template-details summary {
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tg-actions-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.inline-feedback {
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  font-size: 12.5px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
+.inline-feedback--ok {
+  border-color: #0A7A4B;
+  background: #F0FAF5;
+  color: #075936;
+}
+
+.inline-feedback--err {
+  border-color: var(--accent);
+  background: var(--chip-urgent-bg);
+  color: var(--accent);
+}
+
+.dryrun-results {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-grid);
+  background: var(--bg-header);
+  font-size: 12px;
+}
+
+.dryrun-card {
+  padding: 8px 10px;
+  border: 1px solid var(--border-grid);
+  background: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dryrun-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 700;
+}
+
+.dryrun-preview {
+  margin: 0;
+  padding: 6px 8px;
+  background: var(--bg-outside);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--ink-secondary);
+}
+
+.table-wrap {
+  border: 1px solid var(--border-grid);
+  overflow-x: auto;
+}
+
+.swiss-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.swiss-table th,
+.swiss-table td {
+  padding: 7px 9px;
+  border-bottom: 1px solid var(--border-grid);
+  text-align: left;
+  vertical-align: top;
+}
+
+.swiss-table th {
+  background: var(--bg-header);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-secondary);
+}
+
+.swiss-table tr:last-child td {
+  border-bottom: none;
+}
+
+.table-empty {
+  text-align: center !important;
+  color: var(--ink-muted);
+  padding: 16px !important;
+}
+
+.log-status {
+  display: inline-block;
+  padding: 1px 5px;
+  font-size: 10.5px;
+  font-weight: 700;
+  border: 1px solid var(--border-grid);
+}
+
+.log-status--sent,
+.log-status--test {
+  border-color: #0A7A4B;
+  color: #0A7A4B;
+}
+
+.log-status--failed {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* ==========================================================================
+   13. Spend Analytics Drawer & 12-Month Swiss Bar Chart
+   ========================================================================== */
+
+.analytics-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--border-grid);
+  border: 1px solid var(--border-strong);
+}
+
+.analytics-kpi-card {
+  background: var(--bg-surface);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.analytics-kpi-card strong {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+.breakdown-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.breakdown-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.breakdown-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.breakdown-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 700;
+}
+
+.breakdown-nums {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+
+.breakdown-nums strong {
+  color: var(--ink-primary);
+}
+
+.breakdown-track {
+  width: 100%;
+  height: 7px;
+  background: var(--bg-outside);
+  border: 1px solid var(--border-grid);
+}
+
+.breakdown-fill {
+  height: 100%;
+  background: var(--bar-color, var(--ink-primary));
+}
+
+.currency-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.currency-pill {
+  padding: 6px 10px;
+  border: 1px solid var(--border-grid);
+  background: var(--bg-header);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.currency-pill span {
+  font-size: 10px;
+  color: var(--ink-muted);
+  font-family: var(--font-sans);
+}
+
+.forecast-chart {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 6px;
+  align-items: end;
+  height: 170px;
+  padding: 14px 10px 8px;
+  border: 1px solid var(--border-grid);
+  background: var(--bg-surface);
+}
+
+.forecast-col {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.forecast-val {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--ink-secondary);
+  writing-mode: horizontal-tb;
+  white-space: nowrap;
+}
+
+.forecast-bar-wrap {
+  width: 100%;
+  flex: 1 1 auto;
+  display: flex;
+  align-items: flex-end;
+}
+
+.forecast-bar {
+  width: 100%;
+  min-height: 2px;
+  background: var(--ink-primary);
+  transition: height 180ms ease;
+}
+
+.forecast-bar--current {
+  background: var(--accent);
+}
+
+.forecast-month {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.fx-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.fx-rates-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.fx-sync-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 11px;
+  border: 1px solid var(--border-grid);
+  background: var(--bg-header);
+}
+
+.fx-sync-status {
+  margin: 0;
+  font-size: 11.5px;
+  font-family: var(--font-mono);
+  color: var(--ink-secondary);
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.fx-sync-status--error {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.fx-form-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.data-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ==========================================================================
+   14. Telegram Schedule Note, Auth Lock Overlay & Toast Notifications
+   ========================================================================== */
+
+.tg-schedule-note {
+  padding: 9px 11px;
+  border: 1px solid var(--border-grid);
+  border-left: 3px solid var(--border-strong);
+  background: var(--bg-header);
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.tg-schedule-note code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-primary);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-grid);
+  padding: 0 4px;
+}
+
+.auth-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: var(--bg-page);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 400px;
+  background: var(--bg-surface);
+  border: 2px solid var(--border-strong);
+  border-top: 4px solid var(--accent);
+  border-radius: var(--radius);
+  padding: 26px 24px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.auth-header {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border-grid);
+}
+
+.auth-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  color: var(--ink-primary);
+}
+
+.auth-subtitle {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+  line-height: 1.45;
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.auth-error {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--accent);
+  background: var(--chip-urgent-bg);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.auth-submit {
+  width: 100%;
+  height: 38px;
+  margin-top: 2px;
+}
+
+.toast-region {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 120;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 360px;
+  pointer-events: none;
+}
+
+.toast {
+  pointer-events: auto;
+  padding: 10px 14px;
+  border: 1px solid var(--border-strong);
+  background: var(--ink-primary);
+  color: var(--bg-surface);
+  font-size: 12.5px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.toast--error {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.toast--success {
+  border-left: 4px solid #0A7A4B;
+}
+
+/* ==========================================================================
+   15. Responsive Breakpoints
+   ========================================================================== */
+
+@media (max-width: 1180px) {
+  .app-shell.is-css-studio-open {
+    padding-right: 24px;
+  }
+
+  .cal-subbar {
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .kpi-bar {
+    border-top: 1px solid var(--border-grid);
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .kpi-item:first-child {
+    border-left: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .app-shell {
+    padding: 0 12px 24px;
+  }
+
+  .cal-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 14px;
+  }
+
+  .cal-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .kpi-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .kpi-item:nth-child(3) {
+    border-left: none;
+  }
+
+  .kpi-item:nth-child(n + 3) {
+    border-top: 1px solid var(--border-grid);
+  }
+}
+
+@media (max-width: 768px) {
+  .cal-weekdays,
+  .cal-grid {
+    display: none;
+  }
+
+  .cal-agenda {
+    display: flex;
+    flex-direction: column;
+    border-left: 1px solid var(--border-grid);
+    border-right: 1px solid var(--border-grid);
+    border-bottom: 2px solid var(--border-strong);
+    background: var(--bg-surface);
+  }
+
+  .agenda-day {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    border-bottom: 1px solid var(--border-grid);
+  }
+
+  .agenda-day--today {
+    border-left: 3px solid var(--accent);
+  }
+
+  .agenda-day-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-weight: 700;
+    font-size: 13px;
+  }
+
+  .agenda-empty {
+    padding: 36px 16px;
+    text-align: center;
+    color: var(--ink-muted);
+    font-size: 13px;
+  }
+
+  .form-grid,
+  .form-grid--3,
+  .fx-rates-grid,
+  .tg-actions-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .form-span-2 {
+    grid-column: span 1;
+  }
+
+  .cal-shortcuts {
+    display: none;
+  }
+}

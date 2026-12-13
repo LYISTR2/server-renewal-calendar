@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Syntax Check & Test Suite (Node 22)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Syntax check all JS modules
+        run: |
+          for f in src/*.js public/css/*.js public/js/*.js test/*.js; do
+            node --check "$f"
+          done
+
+      - name: Verify Workers runtime modules have no node:* imports
+        run: |
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const files = [
+              "src/worker.js",
+              "src/web-app.js",
+              "src/db-d1.js",
+              "src/auth.js",
+              "src/fx.js",
+              "src/telegram.js",
+              "src/renewal-math.js",
+              "src/db-schema.js"
+            ];
+            const bad = [];
+            for (const f of files) {
+              const text = fs.readFileSync(f, "utf8");
+              if (/\bfrom\s+["\x27]node:/.test(text) || /\bprocess\.env\b/.test(text)) {
+                bad.push(f);
+              }
+            }
+            if (bad.length) {
+              console.error("Node-only imports or process.env found in Workers modules:", bad);
+              process.exit(1);
+            }
+            console.log("Workers bundle portability check passed:", files.length, "files");
+          '
+
+      - name: Run automated test suite
+        run: npm test

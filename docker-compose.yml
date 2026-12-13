@@ -1,0 +1,35 @@
+services:
+  renewal-calendar:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: server-renewal-calendar:latest
+    container_name: server-renewal-calendar
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3847}:${PORT:-3847}"
+    environment:
+      NODE_ENV: production
+      HOST: "0.0.0.0"
+      PORT: "${PORT:-3847}"
+      DB_PATH: /app/data/renewals.db
+      TZ: "${TZ:-Asia/Shanghai}"
+      APP_PASSWORD: "${APP_PASSWORD:-}"
+      TG_BOT_TOKEN: "${TG_BOT_TOKEN:-}"
+      TG_CHAT_ID: "${TG_CHAT_ID:-}"
+      TG_API_BASE: "${TG_API_BASE:-}"
+      CRON_SECRET: "${CRON_SECRET:-}"
+    volumes:
+      - ./data:/app/data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:' + (process.env.PORT || 3847) + '/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s

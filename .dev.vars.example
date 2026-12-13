@@ -1,0 +1,13 @@
+# Local Cloudflare Workers development secrets (copy to .dev.vars and uncomment what you need).
+# All entries remain commented out here so one-click "Deploy to Cloudflare" works with zero mandatory prompts.
+
+# Optional access password protecting the calendar UI and API (leave unset for open access)
+# APP_PASSWORD=change-me-to-a-strong-password
+
+# Optional Telegram Bot fallback secrets (can also be configured directly in the web UI)
+# TG_BOT_TOKEN=123456789:AAHxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+# TG_CHAT_ID=123456789
+# TG_API_BASE=https://api.telegram.org
+
+# Optional secret to protect POST /api/cron/check-reminders (header X-Cron-Secret or Authorization: Bearer)
+# CRON_SECRET=change-me-cron-secret

@@ -1,0 +1,31 @@
+{
+  "name": "server-renewal-calendar",
+  "version": "1.0.0",
+  "description": "Swiss International Style Server Renewal Calendar with multi-calendar management, monthly spend analytics, live custom CSS studio, and Telegram Bot reminders.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test test/*.test.js",
+    "check-reminders": "node src/cli-check-reminders.js",
+    "cf:dev": "wrangler dev",
+    "cf:migrate:local": "wrangler d1 migrations apply DB --local",
+    "cf:migrate:remote": "wrangler d1 migrations apply DB --remote",
+    "deploy": "wrangler d1 migrations apply DB --remote && wrangler deploy",
+    "cf:tail": "wrangler tail"
+  },
+  "devDependencies": {
+    "wrangler": "^4.45.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "DB": {
+        "description": "Cloudflare D1 SQLite database automatically provisioned for calendars, servers, custom CSS, and Telegram logs."
+      }
+    }
+  },
+  "license": "MIT"
+}
