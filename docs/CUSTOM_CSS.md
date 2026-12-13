@@ -1,143 +1,187 @@
-# 自定义 CSS 主题编写指南
+# 自定义 CSS
 
-本系统默认采用**白色瑞士国际主义（Swiss International Typographic Style）**设计，并将所有核心视觉令牌与语义类名完整暴露，方便任何人无需修改源码即可在网页端实时定制主题，并导出 `.css` 文件分享给他人。
-
----
-
-## 一、样式生效机制与优先级
-
-页面按以下固定顺序加载样式，**后者优先覆盖前者**：
-
-```text
-1. /css/swiss-default.css        默认白色瑞士国际主义基础样式
-2. <style id="user-global-css">  全局自定义 CSS（所有日历共享）
-3. <style id="user-calendar-css"> 当前日历专属 CSS（仅选中对应日历表时生效）
-```
-
-- **实时预览**：在页面右上角点击 **「自定义 CSS」** 打开右侧停靠式编辑器，输入任意 CSS 会立即生效于左侧日历；若未点击「保存样式」直接关闭抽屉，预览会自动回滚到已保存的样式。
-- **持久化与防闪烁**：点击「保存样式」后，CSS 会同时持久化到后端数据库（SQLite / Cloudflare D1）并缓存到浏览器 `localStorage`，下次刷新页面零闪烁（无 FOUC）。
-- **导入导出分享**：支持在编辑器右上角一键 **导出 `.css`** 或 **导入 `.css`**，方便直接分享或套用社区主题。
+用样式代码自由定制服务器续费日历的配色、圆角、网格线、字体、卡片与单日历专属视觉。**也可以直接把本页网址或文末提示词发给任意 AI，让它按你的风格描述直接生成可粘贴的代码。**
 
 ---
 
-## 二、快速入门：21 个 `:root` 设计变量
+## 在哪打开
 
-绝大多数换肤需求只需要在 `:root { ... }` 中覆写下方变量即可完成，无需逐个改写组件选择器：
-
-### 1. 画布与表面色
-
-| 变量名 | 默认值 | 说明 |
-| --- | --- | --- |
-| `--bg-page` | `#FFFFFF` | 整个页面的底色 |
-| `--bg-surface` | `#FFFFFF` | 本月日期格、弹窗、抽屉主表面背景 |
-| `--bg-outside` | `#F7F7F5` | 上/下月补位日期格与辅助浅底色 |
-| `--bg-header` | `#F7F7F5` | 星期表头行与副栏标签底色 |
-
-### 2. 文字与强调色
-
-| 变量名 | 默认值 | 说明 |
-| --- | --- | --- |
-| `--ink-primary` | `#0A0A0A` | 主文字、大号月份数字与重要金额 |
-| `--ink-secondary` | `#555550` | 次级标签、服务商名称与表头文字 |
-| `--ink-muted` | `#8E8E87` | 辅助说明、非本月日期数字与占位符 |
-| `--accent` | `#E1251B` | 强调色（默认瑞士信号红：今日标识、≤2天临期警告） |
-| `--accent-ink` | `#FFFFFF` | 强调色底上的文字颜色 |
-
-### 3. 边框、圆角与排版
-
-| 变量名 | 默认值 | 说明 |
-| --- | --- | --- |
-| `--border-strong` | `#0A0A0A` | 主结构 2px 粗分隔线（顶栏底部、外框） |
-| `--border-grid` | `#E2E2DC` | 日历主网格 1px 发丝线（通过 `.cal-grid` 的背景与 `gap` 实现） |
-| `--radius` | `0px` | 全局圆角半径（默认 `0px` 瑞士直角；可改为 `6px` / `10px`） |
-| `--font-sans` | `"Helvetica Neue", "Inter", "PingFang SC", ...` | 全局无衬线主字体栈 |
-| `--font-mono` | `"SFMono-Regular", "JetBrains Mono", ...` | 等宽字体（用于代码编辑器、日期/数字覆写） |
-| `--cell-min-height` | `132px` | 单个日期格的最小高度（紧凑模式可改为 `96px`） |
-| `--today-bar-height` | `3px` | 今日日期格顶部强调色色条厚度 |
-
-### 4. 续费条目票据（Chip）
-
-| 变量名 | 默认值 | 说明 |
-| --- | --- | --- |
-| `--chip-bg` | `#FFFFFF` | 普通服务器续费卡片背景 |
-| `--chip-border` | `#DADAD3` | 普通服务器续费卡片边框 |
-| `--chip-hover` | `#F2F2EC` | 鼠标悬停续费卡片时的背景 |
-| `--chip-urgent-bg` | `#FFF2F1` | 即将到期 / 已过期卡片背景 |
-| `--chip-urgent-border` | `#E1251B` | 即将到期 / 已过期卡片边框 |
-
-> **内置行内动态变量**：
-> - 每个 `.renewal-chip` 上都自带 `style="--cal-color: <日历色>"`，可用于自由控制左侧色条、边框或阴影色。
-> - 每个 `.cal-tab` 上都自带 `style="--tab-color: <日历色>"`，可用于定制选中标签的高亮色。
+进入日历首页后，点击右上角 **「自定义 CSS」** 按钮，页面右侧会展开停靠式 **实时样式工坊（Live Style Studio）**，左侧日历会自动向左让位，方便一边改代码一边实时查看效果。
 
 ---
 
-## 三、页面 DOM 结构与完整选择器参考
+## 怎么用
 
-### 结构示意
+### 粘贴并启用样式
 
-```text
-body
-└── .app-shell (编辑 CSS 时附加 .is-css-studio-open)
-    ├── header.cal-header                  顶部标题栏
-    │   ├── .cal-masthead-left
-    │   │   ├── .cal-month-num             巨型等宽月份数字（如 12）
-    │   │   └── .cal-month-meta
-    │   │       ├── .cal-eyebrow           英文副标 (SERVER RENEWAL CALENDAR)
-    │   │       └── .cal-year-row
-    │   │           ├── .cal-year-label    年份 / 中文月份（如 2026 / 十二月）
-    │   │           └── .cal-nav           上月 / 今天 / 下月 按钮组
-    │   └── .cal-actions                   添加服务器 / 统计 / TG 提醒 / 自定义 CSS / 锁定
-    │
-    ├── section.cal-subbar                 多日历切换与内联 KPI 带
-    │   ├── .cal-tabs-wrap
-    │   │   ├── .cal-tabs > .cal-tab       每个日历标签（当前选中为 .cal-tab--active）
-    │   │   └── .cal-tab-add               + 新建日历按钮
-    │   └── .kpi-bar                       右侧 KPI 条（月均 / 本月 / 年化 / 即将到期）
-    │       └── .kpi-item                  单个指标（首项 .kpi-item--primary；告警 .kpi-item--alert.is-urgent）
-    │
-    ├── main.cal-canvas                    日历主体
-    │   ├── .cal-weekdays > .cal-weekday   周一~周日表头（周末为 .cal-weekday--weekend）
-    │   ├── .cal-grid                      7 列网格容器（PC 端）
-    │   │   └── .cal-cell                  单个日期格（带 data-date="YYYY-MM-DD"）
-    │   │       ├── .cal-cell-head         日期数字 .cal-day-num / .cal-today-tag / 当日合计 .cal-day-total / + 按钮
-    │   │       └── .cal-cell-events
-    │   │           ├── .renewal-chip      单台服务器续费票据（带 data-server-id & --cal-color）
-    │   │           │   ├── .chip-top      .chip-name + .chip-price
-    │   │           │   └── .chip-bottom   .chip-provider + .chip-badges
-    │   │           └── .cal-more-btn      超过 3 台时的 "+N 更多" 按钮
-    │   └── .cal-agenda                    移动端（<768px）列表议程视图
-    │
-    └── footer.cal-footer                  底部图例（.cal-legend）与快捷键提示（.cal-shortcuts）
-```
+1. 在右侧抽屉顶部选择作用范围：**全局 CSS**（全部日历共用）或 **当前日历专属 CSS**（仅对当前选中的单个日历表生效）。
+2. 可以选择以下任意一种方式快速上手：
+   - 直接点击 **4 套内置风格预设**（白色瑞士国际主义 / 瑞士海报 · 粗黑构成 / 建筑蓝图网格 / 暗夜极简终端）查看完整源码并二次修改；
+   - 点击代码框上方的 **「插入示例模板」**，直接载入带完整中文注释的变量与选择器模板；
+   - 点击下方 **「常用样式片段库」** 的任意卡片，一键追加到编辑器实时预览；
+   - 点击 **「复制 AI 生成提示词」** 发给 AI 生成整套主题后粘贴进编辑器。
+3. 编辑过程中左侧日历**逐字实时预览**；满意后点击底部 **「保存样式」** 持久化到 SQLite / Cloudflare D1 数据库（同时缓存到浏览器 `localStorage` 防止刷新闪烁）。
 
-### 高频选择器速查表
-
-| 区域 | 选择器 | 常见用途 |
+| 功能 | 作用 | 默认 |
 | --- | --- | --- |
-| 外层容器 | `.app-shell` | 调整最大宽度、居中、页面左右内边距或添加背景图 |
-| 顶栏 | `.cal-header`, `.cal-month-num`, `.cal-year-label`, `.cal-eyebrow` | 制作黑底反白海报顶栏、放大/换衬线月份字号 |
-| 多日历标签 | `.cal-tabs`, `.cal-tab`, `.cal-tab--active`, `.cal-tab-swatch`, `.cal-tab-count` | 修改标签圆角、胶囊样式、激活下划线或色块 |
-| 消费指标 | `.kpi-bar`, `.kpi-item`, `.kpi-item--primary`, `.kpi-value`, `.kpi-label`, `.kpi-item--alert.is-urgent` | 突出月均消费字号、修改临期告警色 |
-| 日历网格 | `.cal-weekdays`, `.cal-weekday--weekend`, `.cal-grid` | 调整网格线粗细（`gap`）、增加外边框或圆角 |
-| 日期单元格 | `.cal-cell`, `.cal-cell--today`, `.cal-cell--outside`, `.cal-cell--weekend`, `.cal-cell--has-events` | 区分周末底色、突出有续费的日期格、定制今日高亮 |
-| 日期格细节 | `.cal-day-num`, `.cal-today-tag`, `.cal-day-total`, `.cal-cell-add`, `.cal-more-btn` | 定制日期数字角标、当日汇总金额样式 |
-| 续费票据 | `.renewal-chip`, `.chip-name`, `.chip-price`, `.chip-provider` | 调整卡片内边距、圆角、阴影、字体与左边框宽度 |
-| 票据状态 | `.renewal-chip--urgent`, `.renewal-chip--overdue`, `.renewal-chip--projected`, `.renewal-chip--paused` | 分别控制 2 天内临期、已过期、未来周期推算、已暂停条目 |
-| 票据角标 | `.chip-badge--urgent`, `.chip-badge--projected`, `.chip-badge--paused` | 定制「今日 / 2天内 / 预计 / 暂停」小徽章配色 |
-| 按钮体系 | `.btn`, `.btn-primary`, `.btn-outline`, `.btn-ghost`, `.btn-accent` | 统一修改按钮圆角、底色与悬停动效 |
-| 抽屉与弹窗 | `.drawer`, `.modal-panel`, `.auth-overlay`, `.auth-card` | 同步美化侧边抽屉、编辑弹窗与密码锁屏界面 |
-| 精准定位 | `.cal-cell[data-date="2026-12-25"]`, `.cal-tab[data-calendar-id="cal_prod"]` | 按具体日期或特定日历 ID 做精细化样式 |
+| 顶部切换「全局 CSS / 当前日历专属 CSS」 | 决定当前编辑的是全站样式还是单个日历的叠加样式 | 全局 CSS |
+| 「插入示例模板」 | 一键填入完整带注释的 `:root` 与区域选择器参考代码 | 空（纯白瑞士风） |
+| 「复制 AI 生成提示词」 | 复制完整规则 + 变量清单 + 禁区提示词发给 AI | — |
+| 「常用样式片段库」 | 点击任意片段直接追加到编辑器末尾并实时预览 | 6 套常用片段 |
+| 「导入 .css / 导出 .css」 | 本地备份或与他人分享主题文件 | — |
+| 「保存样式」 | 持久化到数据库并写入本地缓存 | — |
+| 「恢复默认」 | 清空当前作用域自定义 CSS 并恢复白色瑞士国际主义默认风格 | — |
+
+> **注意**：
+> - 未点击「保存样式」直接点击关闭抽屉时，临时预览会自动还原回上次已保存的样式，不会污染页面。
+> - 样式加载顺序固定为：`swiss-default.css`（默认瑞士白） → `<style id="user-global-css">`（全局 CSS） → `<style id="user-calendar-css">`（当前日历专属 CSS），**后者优先覆盖前者**。
 
 ---
 
-## 四、实用主题范例（可直接复制粘贴）
+## 颜色变量与写法规则
 
-### 范例 1：暖纸书刊编辑风（Editorial Warm Paper）
+页面默认以**白色瑞士国际主义风格**为基底，所有核心色彩与尺寸均通过 `:root` 变量驱动。编写样式时建议遵守以下三条规则：
 
-温润米白纸张底色 + 衬线月份排版 + 复古陶红强调色，适合长时间柔和阅读：
+1. **优先改 `:root` 变量，再写局部选择器**：90% 的换色、换圆角、调格子高度只需覆写 `:root` 变量，能自动联动顶栏、网格、抽屉、弹窗与锁屏页。
+2. **亮强调色必须配套改 `--accent-ink`**：`--accent`（默认瑞士红 `#E1251B`）用于今日角标、临期徽章与强调按钮底色，文字色由 `--accent-ink`（默认 `#FFFFFF`）控制；若改用明黄、亮青等浅色强调色，必须把 `--accent-ink` 改为深色（对比度 ≥ 4.5:1）。
+3. **做暗色主题时同步检查反馈与按钮对比度**：把 `--bg-page` / `--bg-surface` 改为深色后，建议参考内置预设「暗夜极简终端」，一并调整 `--chip-hover`、`--chip-urgent-bg` 与 `.inline-feedback--ok`。
 
 ```css
-/* 暖纸书刊编辑风 */
+/* 基础换色示例：先改变量，再做局部修饰 */
+:root {
+  --bg-page: #F6F1E7;
+  --bg-surface: #FCF9F2;
+  --bg-outside: #EFE8DA;
+  --bg-header: #EDE5D5;
+  --ink-primary: #1F1B16;
+  --ink-secondary: #62584C;
+  --ink-muted: #9A8F80;
+  --accent: #B83A2D;
+  --accent-ink: #FFFDF8;
+  --border-strong: #2C261F;
+  --border-grid: #DDD3C2;
+  --radius: 4px;
+}
+```
+
+---
+
+## 稳定变量与区域选择器
+
+优先使用下表中的变量和类名，便于长期兼容。
+
+### 稳定 CSS 变量（21 个 `:root` 变量 + 2 个内置行内变量）
+
+| 变量名 | 默认值 | 作用与影响范围 |
+| --- | --- | --- |
+| `--bg-page` | `#FFFFFF` | 页面整体画布背景色 |
+| `--bg-surface` | `#FFFFFF` | 本月日期格、抽屉、弹窗与锁屏卡片主表面背景 |
+| `--bg-outside` | `#F7F7F5` | 上/下月补位日期格背景色 |
+| `--bg-header` | `#F7F7F5` | 星期表头行、标签栏与辅助底块背景 |
+| `--ink-primary` | `#0A0A0A` | 主文字、巨型月份数字、KPI 主金额与强对比文字 |
+| `--ink-secondary` | `#555550` | 次级标签、服务商名、星期表头与常规按钮文字 |
+| `--ink-muted` | `#8E8E87` | 辅助说明文字、非本月日期数字与底部快捷键提示 |
+| `--accent` | `#E1251B` | 全站强调色（今日角标、顶部红条、≤2天临期告警） |
+| `--accent-ink` | `#FFFFFF` | 实心强调色底上的前景色（今日数字、紧急徽章、强调按钮字） |
+| `--border-strong` | `#0A0A0A` | 顶栏 2px 主结构分隔线、主按钮边框与选中强调框 |
+| `--border-grid` | `#E2E2DC` | 日历主网格 1px 发丝线（作用于 `.cal-grid` 的背景与 `gap`） |
+| `--radius` | `0px` | 全局统一圆角（默认瑞士锐利直角；可改 `6px` / `10px`） |
+| `--font-sans` | `"Helvetica Neue", "Inter", "PingFang SC", ...` | 全局无衬线主字体栈 |
+| `--font-mono` | `"SFMono-Regular", "JetBrains Mono", ...` | 等宽字体栈（编辑器与可覆写的数字字体） |
+| `--cell-min-height` | `132px` | 单个日期格最小高度（紧凑模式可改 `96px`，宽敞可改 `160px`） |
+| `--today-bar-height` | `3px` | 今日日期格顶部强调色色条厚度 |
+| `--chip-bg` | `#FFFFFF` | 普通服务器续费票据背景色 |
+| `--chip-border` | `#DADAD3` | 普通服务器续费票据边框色 |
+| `--chip-hover` | `#F2F2EC` | 鼠标悬停续费票据时的背景色 |
+| `--chip-urgent-bg` | `#FFF2F1` | 临期（≤2天）/ 已过期票据背景色 |
+| `--chip-urgent-border` | `#E1251B` | 临期（≤2天）/ 已过期票据边框色 |
+| `var(--cal-color)` | _(行内动态注入)_ | 只读引用：每张 `.renewal-chip` 自带所属日历的标识色 |
+| `var(--tab-color)` | _(行内动态注入)_ | 只读引用：每个 `.cal-tab` 自带对应日历的标识色 |
+
+### 稳定区域选择器示例
+
+只改某一块区域的外观时，使用下列语义类名，**只改外观（颜色/圆角/边框/字体/阴影/内边距），不隐藏交互结构**：
+
+```css
+/* 1. 顶部栏：大号月份数字、年份标题、英文副标与操作按钮 */
+.cal-header { border-bottom-width: 2px; }
+.cal-month-num { font-family: var(--font-mono); letter-spacing: -0.04em; }
+.cal-year-label { font-weight: 700; }
+.cal-eyebrow { letter-spacing: 0.14em; }
+
+/* 2. 副栏：多日历切换标签与内联 KPI 消费指标 */
+.cal-tab { border-radius: var(--radius); }
+.cal-tab--active { border-color: var(--tab-color, var(--border-strong)); }
+.kpi-item--primary .kpi-value { color: var(--accent); }
+.kpi-item--alert.is-urgent .kpi-value { color: var(--accent); }
+
+/* 3. 日历主体：星期表头与 7 列网格（gap 决定网格线粗细） */
+.cal-weekday--weekend { color: var(--accent); }
+.cal-grid { gap: 1px; background: var(--border-grid); }
+
+/* 4. 日期单元格：今日、非本月、周末、有续费的日期格 */
+.cal-cell--today .cal-day-num { background: var(--accent); color: var(--accent-ink); }
+.cal-cell--weekend:not(.cal-cell--outside) { background: #FAFAF7; }
+.cal-cell--has-events:not(.cal-cell--outside) { background: #FFFEFC; }
+.cal-day-total { font-weight: 700; }
+
+/* 5. 服务器续费票据及状态 */
+.renewal-chip { border-left: 3px solid var(--cal-color, var(--border-strong)); }
+.renewal-chip--urgent, .renewal-chip--overdue { border-color: var(--chip-urgent-border); }
+.renewal-chip--projected { border-style: dashed; opacity: 0.85; }
+.renewal-chip--paused { opacity: 0.6; }
+.chip-price { font-family: var(--font-mono); }
+
+/* 6. 弹层、抽屉、密码锁屏与移动端议程 */
+.drawer, .modal-panel, .auth-card { border-radius: var(--radius); }
+.cal-agenda { border-radius: var(--radius); }
+
+/* 7. 精准定位（按具体日期或特定日历 ID） */
+.cal-cell[data-date="2026-12-25"] { outline: 2px solid var(--accent); outline-offset: -2px; }
+```
+
+---
+
+## 禁止覆盖的内部标识与结构
+
+下表中的类名、属性或元素由页面脚本控制布局让位、抽屉显隐或数据绑定，**请勿覆盖其关键定位/显隐属性或隐藏结构**：
+
+| 名称 | 覆盖后果 |
+| --- | --- |
+| `[hidden]` | 抽屉、弹窗、锁屏、报错条无法正常隐藏（禁止对 `[hidden]` 覆写 `display`） |
+| `.app-shell.is-css-studio-open` 的 `padding-right` | 打开右侧自定义 CSS 编辑器时，左侧日历不再让位而被抽屉遮挡 |
+| `#user-global-css` / `#user-calendar-css` | 动态样式注入 `<style>` 节点，脚本直接读写其 `textContent` |
+| `.drawer-backdrop` / `.modal-backdrop` / `.toast-region` 的 `position` 与 `z-index` | 弹窗层级错乱、遮罩无法覆盖日历或 Toast 提示不可见 |
+| `data-date` / `data-calendar-id` / `data-server-id` 对应元素使用 `display: none` | 日期点击新增、日历切换、服务器编辑与续费交互失效 |
+| `.cal-actions` / `.cal-nav` / `.cal-tab-add` 隐藏 | 无法切换月份、添加服务器、打开 TG 提醒或回到 CSS 编辑器 |
+
+---
+
+## 常用样式片段库
+
+以下片段均可**单独复制**贴入编辑框生效，也可在网页端「自定义 CSS → 常用样式片段库」里一键点选追加。
+
+### 1. 柔和圆角 + 轻阴影日历外框
+
+```css
+:root {
+  --radius: 8px;
+}
+.cal-grid {
+  border: 1px solid var(--border-grid);
+  border-radius: var(--radius);
+  overflow: hidden;
+  box-shadow: 0 4px 20px rgba(10, 10, 10, 0.04);
+}
+.renewal-chip,
+.btn {
+  border-radius: 6px;
+}
+```
+
+### 2. 暖纸书刊编辑风（整站配色）
+
+```css
 :root {
   --bg-page: #F6F1E7;
   --bg-surface: #FCF9F2;
@@ -156,188 +200,153 @@ body
   --chip-urgent-bg: #FCECE9;
   --chip-urgent-border: #B83A2D;
 }
-
 .cal-month-num,
 .cal-year-label {
   font-family: Georgia, "Songti SC", "Noto Serif SC", serif;
 }
+```
 
+### 3. 周末日期格浅底区分
+
+```css
 .cal-cell--weekend:not(.cal-cell--outside) {
-  background: #F7F2E8;
+  background: color-mix(in srgb, var(--bg-outside) 65%, var(--bg-surface));
+}
+.cal-weekday--weekend {
+  color: var(--accent);
 }
 ```
 
----
-
-### 范例 2：柔和圆角卡片风（Soft Minimal Rounded）
-
-将默认锐利直角切换为柔和圆角，并为续费卡片与网格增加轻微留白与层次感：
+### 4. 紧凑高密度视图（适合 30+ 台服务器）
 
 ```css
-/* 柔和圆角卡片风 */
 :root {
-  --bg-page: #F5F6F8;
-  --bg-surface: #FFFFFF;
-  --bg-outside: #F9FAFB;
-  --bg-header: #FFFFFF;
-  --ink-primary: #111827;
-  --ink-secondary: #4B5563;
-  --ink-muted: #9CA3AF;
-  --accent: #2563EB;
-  --border-strong: #E5E7EB;
-  --border-grid: #E5E7EB;
-  --radius: 10px;
-  --chip-bg: #F9FAFB;
-  --chip-border: #E5E7EB;
-  --chip-hover: #EFF6FF;
-  --chip-urgent-bg: #FEF2F2;
-  --chip-urgent-border: #EF4444;
+  --cell-min-height: 96px;
 }
-
-.cal-header {
-  border-bottom-width: 1px;
-}
-
-.cal-grid {
-  border: 1px solid var(--border-grid);
-  border-radius: var(--radius);
-  overflow: hidden;
-  box-shadow: 0 4px 20px rgba(17, 24, 39, 0.04);
-}
-
-.renewal-chip {
-  border-radius: 6px;
-  border-left-width: 3px;
-}
-
-.btn {
-  border-radius: 8px;
-}
-```
-
----
-
-### 范例 3：紧凑高密度排布（适合 30+ 台服务器）
-
-缩小日期格高度、内边距与票据字号，在一屏内容纳更多到期条目：
-
-```css
-/* 紧凑高密度视图 */
-:root {
-  --cell-min-height: 98px;
-}
-
 .app-shell {
   padding: 0 14px 18px;
 }
-
-.cal-header {
-  padding: 12px 0 10px;
-}
-
-.cal-month-num {
-  font-size: 2.8rem;
-}
-
 .cal-cell {
   padding: 6px;
 }
-
 .renewal-chip {
   padding: 4px 6px;
   font-size: 11px;
 }
-
 .chip-bottom {
-  display: none; /* 隐藏第二行服务商/徽章，只保留名称与价格 */
+  display: none; /* 仅保留名称与价格一行 */
 }
 ```
 
----
-
-### 范例 4：引入自定义网页字体（Google Fonts）
-
-> 注意：`@import` 规则必须写在 CSS 代码的**最顶部**才会生效。
+### 5. 高亮有待续费条目的日期格
 
 ```css
-@import url("https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@500;700&display=swap");
-
-:root {
-  --font-sans: "Space Grotesk", "PingFang SC", "Noto Sans SC", sans-serif;
-  --font-mono: "JetBrains Mono", monospace;
+.cal-cell--has-events:not(.cal-cell--outside) {
+  background: color-mix(in srgb, var(--accent) 4%, var(--bg-surface));
 }
-
-.cal-month-num,
-.kpi-value,
-.chip-price,
-.cal-day-num {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
+.cal-day-total {
+  font-weight: 700;
+  color: var(--ink-primary);
 }
 ```
 
----
-
-### 范例 5：半透明背景图风格（壁纸 + 磨砂日历）
+### 6. 单日历专属红色顶边警示（放入「当前日历专属 CSS」）
 
 ```css
-/* 半透明背景图 + 磨砂质感 */
-:root {
-  --bg-page: transparent;
-  --bg-surface: rgba(255, 255, 255, 0.84);
-  --bg-outside: rgba(247, 247, 245, 0.68);
-  --bg-header: rgba(255, 255, 255, 0.88);
-  --chip-bg: rgba(255, 255, 255, 0.94);
-}
-
-body {
-  background:
-    linear-gradient(rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0.35)),
-    url("https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=1920&q=80")
-      center / cover fixed no-repeat;
-}
-
-.cal-header,
-.cal-subbar,
-.cal-canvas {
-  backdrop-filter: blur(8px);
-}
-```
-
----
-
-### 范例 6：单日历专属警示风（配合「当前日历专属 CSS」）
-
-切换到某一个重要日历（例如「生产集群」）后，在自定义 CSS 编辑器顶部切到 **「当前日历专属 CSS」**，粘贴下方代码即可让该日历拥有专属红色顶边警示，切回其他日历时自动恢复默认外观：
-
-```css
-/* 仅在当前选中的日历表生效 */
+/* 仅在选中对应日历表（如「生产集群」）时显示，切回其他日历自动恢复 */
 .cal-header {
-  border-top: 4px solid #E1251B;
+  border-top: 4px solid var(--accent);
   padding-top: 16px;
 }
-
 .cal-eyebrow::after {
-  content: " · PRODUCTION CRITICAL";
-  color: #E1251B;
+  content: " · PRODUCTION";
+  color: var(--accent);
   font-weight: 700;
 }
+```
 
-.cal-cell--has-events:not(.cal-cell--outside) {
-  background: #FFFCFB;
+### 7. 纯 CSS 几何底纹（不依赖外部图床）
+
+```css
+.cal-canvas {
+  background-image: radial-gradient(var(--border-grid) 1px, transparent 1px);
+  background-size: 16px 16px;
 }
 ```
 
 ---
 
-## 五、编写与排错建议
+## 用 AI 生成自定义样式
 
-1. **网格线如何变粗或隐藏？**
-   `.cal-grid` 采用 CSS Grid `gap: 1px` 搭配 `background: var(--border-grid)` 绘制 1px 细线。想改粗细请改 `.cal-grid { gap: 2px; }`；想改颜色请改 `--border-grid`。
-2. **暗色主题注意事项**
-   覆写深色 `--bg-page` / `--bg-surface` 时，建议同时检查 `--chip-hover`、`--chip-urgent-bg`、`.inline-feedback--ok` 的对比度，可参考内置预设 **「暗夜极简终端」** 的写法（选中预设后其完整源码会直接显示在编辑器中供二次修改）。
-3. **选择器不生效怎么办？**
-   - 检查是否被更具体的选择器（如 `.cal-cell--today .cal-day-num`）覆盖，适当提高选择器权重。
-   - 若正在查看某个具体日历，确认是否同时填写了「当前日历专属 CSS」覆盖了全局样式。
-4. **改乱了如何一键还原？**
-   打开右侧「自定义 CSS」，点击左下角 **「恢复默认」** 再点 **「保存样式」** 即可立刻恢复纯白瑞士国际主义默认风格。
+复制下方提示词，**在最后一行写上你想要的风格**发给任意 AI（ChatGPT / Claude / Gemini / DeepSeek 等），即可直接得到零报错、可直接粘贴使用的 CSS 代码。支持联网的 AI 也可以直接把本页链接发给它并附上你的风格需求。
+
+> 在网页端「自定义 CSS」抽屉里也可以直接点击 **「复制 AI 生成提示词」** 一键复制同款提示词。
+
+```text
+你是 CSS 主题师。请为我的「服务器续费日历（Server Renewal Calendar）」写一份自定义 CSS，严格遵守下面规则和清单。
+
+【八条硬性规则】
+1. 只使用下面【可改清单】里的 CSS 变量名和【稳定区域选择器】，不要编造清单以外的内部变量名。
+2. 优先在 :root { } 中修改颜色、字体、圆角与格子尺寸变量，再用区域选择器做精细外观修饰。
+3. 底色、表面、文字、次要文字、网格线是一组配套关系：正文对底色对比度 >= 7:1；次要文字、按钮、标签与日期数字 >= 4.5:1；网格线（--border-grid）和卡片边框（--chip-border）在页面上清晰可见。
+4. 实心强调色文字由 --accent-ink 控制（默认 #FFFFFF）：若 --accent 偏亮（如柠檬黄、亮青、荧光绿），必须把 --accent-ink 改为深色，确保按钮、今日数字与临期徽章清晰可读。
+5. 若做深色主题，需同步兼顾 .inline-feedback--ok / .inline-feedback--err、.btn-outline、.cal-header 按钮和 .modal-panel / .drawer 的文字对比度。
+6. 禁止隐藏或破坏交互结构：不要对顶部按钮、日历标签、KPI 条、抽屉、弹窗、日期格或续费卡片使用 display: none、visibility: hidden 或移出屏幕（除非用户明确要求隐藏次要信息如 .chip-bottom）。
+7. 不使用 expression(...)、javascript: 或高风险外部脚本；若需背景图案，优先使用纯 CSS 渐变或内联 SVG（data:image/svg+xml）。
+8. 【禁止名单】里的选择器或状态类禁止破坏性覆盖；若需求中有无法仅靠 CSS 实现的部分，在代码最顶部用注释说明 /* 无法实现：xxx，原因 */，再完成其余部分。
+
+【当前默认白色瑞士国际主义色值】（未改项会保持以下默认值，新色请与之协调）
+- --bg-page: #FFFFFF；--bg-surface: #FFFFFF；--bg-outside: #F7F7F5；--bg-header: #F7F7F5
+- --ink-primary: #0A0A0A；--ink-secondary: #555550；--ink-muted: #8E8E87
+- --accent: #E1251B；--accent-ink: #FFFFFF
+- --border-strong: #0A0A0A；--border-grid: #E2E2DC；--radius: 0px
+- --cell-min-height: 132px；--today-bar-height: 3px
+- --chip-bg: #FFFFFF；--chip-border: #DADAD3；--chip-hover: #F2F2EC
+- --chip-urgent-bg: #FFF2F1；--chip-urgent-border: #E1251B
+
+【可改清单】（全部 21 个 :root 变量 + 2 个内置行内变量）
+- 画布与表面：--bg-page / --bg-surface / --bg-outside / --bg-header
+- 文字与强调：--ink-primary / --ink-secondary / --ink-muted / --accent / --accent-ink
+- 边框与布局：--border-strong / --border-grid / --radius / --cell-min-height / --today-bar-height
+- 字体栈：--font-sans / --font-mono（建议配合 font-variant-numeric: tabular-nums 保持数字对齐）
+- 续费票据：--chip-bg / --chip-border / --chip-hover / --chip-urgent-bg / --chip-urgent-border
+- 内置行内动态变量（只读引用，勿在 :root 覆写）：.renewal-chip 自带 var(--cal-color)，.cal-tab 自带 var(--tab-color)
+
+【稳定区域选择器】（只改颜色/圆角/边框/阴影/字体/内边距）
+- 整体壳层：.app-shell
+- 顶部栏：.cal-header、.cal-month-num（超大月份数字）、.cal-year-label、.cal-eyebrow、.cal-nav、.cal-actions
+- 多日历标签：.cal-subbar、.cal-tabs、.cal-tab、.cal-tab--active、.cal-tab-swatch、.cal-tab-count、.cal-tab-add
+- KPI 指标条：.kpi-bar、.kpi-item、.kpi-item--primary、.kpi-value、.kpi-label、.kpi-item--alert.is-urgent
+- 7 列月历网格：.cal-weekdays、.cal-weekday、.cal-weekday--weekend、.cal-grid（网格线由 gap + background: var(--border-grid) 绘制）
+- 日期格：.cal-cell、.cal-cell--today、.cal-cell--outside、.cal-cell--weekend、.cal-cell--has-events、.cal-day-num、.cal-today-tag、.cal-day-total、.cal-cell-add、.cal-more-btn
+- 续费票据：.renewal-chip、.renewal-chip--urgent、.renewal-chip--overdue、.renewal-chip--projected、.renewal-chip--paused、.chip-name、.chip-price、.chip-provider、.chip-badge--urgent、.chip-badge--projected、.chip-badge--paused
+- 按钮与弹层：.btn、.btn-primary、.btn-outline、.btn-ghost、.btn-accent、.drawer、.modal-panel、.auth-overlay、.auth-card、.cal-footer、.cal-agenda
+
+【禁止名单】（不要覆盖这些布局开关或脚本锚点）
+- [hidden]（控制抽屉/弹窗/锁屏显隐，禁止覆盖 display）
+- .app-shell.is-css-studio-open 的右侧让位 padding-right（否则右侧 CSS 编辑器会遮挡日历）
+- #user-global-css、#user-calendar-css（动态样式注入标签）
+- .drawer-backdrop、.modal-backdrop、.toast-region 的固定定位与 z-index 层级
+- 不要改写或隐藏 data-date、data-calendar-id、data-server-id 对应交互按钮
+
+【输出要求】只输出可直接粘贴进「自定义 CSS」编辑器的完整 CSS 代码，不要附带多余解释文字。
+
+我的需求：（在这里描述你想要的风格，例如“整体偏温暖米白纸张风，卡片 8px 圆角带轻微阴影，强调色用森林绿”）
+```
+
+---
+
+## 常见问题
+
+### 粘贴了 CSS 但页面没有变化？
+- 检查是否忘了点击底部的 **「保存样式」**（刷新前未保存的草稿不会持久化）。
+- 检查当前是否选中了某个具体日历，且该日历的 **「当前日历专属 CSS」** 覆盖了全局 CSS。
+- 检查浏览器控制台是否存在未闭合的大括号 `{ }` 或分号缺失导致后续规则被忽略。
+
+### 为什么改了 `.cal-cell` 的 `border` 网格线看起来变双线？
+`.cal-grid` 默认使用 `gap: 1px` + `background: var(--border-grid)` 来画出精准的 1px 单线网格。改线条颜色请改 `--border-grid`，改粗细请改 `.cal-grid { gap: 2px; }`，不要给每个 `.cal-cell` 单独加四周边框。
+
+### 样式改乱了或者把按钮藏住了怎么恢复？
+- **还没点保存**：直接点右上角 `×` 或按 `Esc` 关闭抽屉即可自动还原。
+- **已经点过保存**：重新打开「自定义 CSS」，点击左下角 **「恢复默认」** 即可清空并立即还原白色瑞士国际主义默认主题。
+- **极端情况（按钮被误隐藏）**：打开浏览器开发者工具清空 `localStorage` 中的 `srcal_global_css` / `srcal_calendar_css_map`，或直接调用 `PUT /api/settings/appearance` 传入 `{"preset":"swiss-white","globalCss":""}` 即可复位。

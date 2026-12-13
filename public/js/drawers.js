@@ -27,7 +27,10 @@ import {
   CSS_PRESETS,
   getPresetById,
   CSS_VARIABLES_REF,
-  CSS_SELECTORS_REF
+  CSS_SELECTORS_REF,
+  CSS_STARTER_TEMPLATE,
+  CSS_SNIPPETS_LIBRARY,
+  CSS_AI_PROMPT
 } from '../css/presets.js';
 
 let callbacks = {
@@ -364,9 +367,32 @@ function renderCssPresets() {
   }).join('');
 }
 
+async function copyTextToClipboard(text) {
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function' && window.isSecureContext) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.position = 'fixed';
+  ta.style.top = '-9999px';
+  ta.style.left = '-9999px';
+  document.body.appendChild(ta);
+  ta.select();
+  const ok = document.execCommand('copy');
+  ta.remove();
+  if (!ok) {
+    throw new Error('浏览器拒绝访问剪贴板，请手动展开复制');
+  }
+}
+
 function renderCssReferenceChips() {
   const varsEl = document.getElementById('css-var-chips');
   const clsEl = document.getElementById('css-class-chips');
+  const snippetsEl = document.getElementById('css-snippet-chips');
+  const aiPreviewEl = document.getElementById('css-ai-prompt-preview');
+
   if (varsEl && !varsEl.dataset.rendered) {
     varsEl.innerHTML = CSS_VARIABLES_REF.map(
       (v) =>
@@ -380,6 +406,21 @@ function renderCssReferenceChips() {
         `<button type="button" class="token-chip" data-insert-snippet="${escapeHtml(s.snippet)}">${escapeHtml(s.selector)}</button>`
     ).join('');
     clsEl.dataset.rendered = '1';
+  }
+  if (snippetsEl && !snippetsEl.dataset.rendered) {
+    snippetsEl.innerHTML = CSS_SNIPPETS_LIBRARY.map(
+      (item) => `
+        <button type="button" class="snippet-chip" data-append-snippet="${escapeHtml(item.id)}" title="点击追加「${escapeHtml(item.title)}」到编辑器">
+          <span class="snippet-chip-title">+ ${escapeHtml(item.title)}</span>
+          <span class="snippet-chip-desc">${escapeHtml(item.desc)}</span>
+        </button>
+      `
+    ).join('');
+    snippetsEl.dataset.rendered = '1';
+  }
+  if (aiPreviewEl && !aiPreviewEl.dataset.rendered) {
+    aiPreviewEl.textContent = CSS_AI_PROMPT;
+    aiPreviewEl.dataset.rendered = '1';
   }
 }
 
@@ -1191,6 +1232,43 @@ export function initDrawers(cb) {
     } catch (err) {
       showToast(err.message, 'error');
     }
+  });
+
+  document.getElementById('btn-css-insert-template')?.addEventListener('click', () => {
+    if (!cssEditor) return;
+    const existing = cssEditor.value.trim();
+    if (existing && !window.confirm('当前编辑器已有代码，确定替换为完整的注释示例模板吗？')) {
+      return;
+    }
+    cssEditor.value = CSS_STARTER_TEMPLATE;
+    cssEditor.dispatchEvent(new Event('input', { bubbles: true }));
+    cssEditor.focus();
+    cssEditor.setSelectionRange(0, 0);
+    showToast('已插入自定义 CSS 示例模板（可直接在下方改色实时预览）', 'success');
+  });
+
+  const handleCopyAiPrompt = async () => {
+    try {
+      await copyTextToClipboard(CSS_AI_PROMPT);
+      showToast('已复制 AI 主题提示词，粘贴给任意 AI 并在末行描述风格即可生成 CSS', 'success');
+    } catch (err) {
+      showToast(err.message || '复制失败，请展开下方「用 AI 生成自定义样式」手动复制', 'error');
+    }
+  };
+  document.getElementById('btn-css-copy-ai-prompt')?.addEventListener('click', handleCopyAiPrompt);
+  document.getElementById('btn-css-copy-ai-prompt-2')?.addEventListener('click', handleCopyAiPrompt);
+
+  document.getElementById('css-snippet-chips')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-append-snippet]');
+    if (!btn || !cssEditor) return;
+    const item = CSS_SNIPPETS_LIBRARY.find((s) => s.id === btn.dataset.appendSnippet);
+    if (!item) return;
+    const current = cssEditor.value;
+    const separator = current.trim().length > 0 ? '\n\n' : '';
+    cssEditor.value = `${current.replace(/\s+$/, '')}${separator}${item.code}\n`;
+    cssEditor.dispatchEvent(new Event('input', { bubbles: true }));
+    cssEditor.scrollTop = cssEditor.scrollHeight;
+    showToast(`已追加「${item.title}」片段（实时预览中，满意后点击保存样式）`, 'success');
   });
 
   document.getElementById('btn-css-import')?.addEventListener('click', () => {
