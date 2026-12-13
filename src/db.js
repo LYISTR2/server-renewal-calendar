@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import {
   DEFAULT_APPEARANCE_CONFIG,
   DEFAULT_FX_CONFIG,
+  DEFAULT_SECURITY_CONFIG,
   DEFAULT_TELEGRAM_CONFIG,
   SCHEMA_STATEMENTS,
   buildSeedData,
@@ -11,14 +12,17 @@ import {
   isUniqueConstraintError,
   maskBotToken,
   mergeFxPatch,
+  mergeSecurityPatch,
   normalizeApiBase,
   normalizeFxConfig,
+  normalizeSecurityConfig,
   normalizeServerInput,
 } from './db-schema.js';
 
 export {
   DEFAULT_APPEARANCE_CONFIG,
   DEFAULT_FX_CONFIG,
+  DEFAULT_SECURITY_CONFIG,
   DEFAULT_TELEGRAM_CONFIG,
   maskBotToken,
 };
@@ -106,6 +110,21 @@ export function createDb(dbPath = process.env.DB_PATH || './data/renewals.db') {
     const current = getFxConfig();
     const next = mergeFxPatch(current, patch);
     setSetting('fx', next);
+    return next;
+  }
+
+  function getSecurityConfig() {
+    const stored = getSetting('security', null);
+    return normalizeSecurityConfig(stored);
+  }
+
+  function saveSecurityConfig(patch = {}) {
+    const current = getSecurityConfig();
+    const next = mergeSecurityPatch(current, {
+      ...patch,
+      updatedAt: patch.updatedAt !== undefined ? patch.updatedAt : nowIso(),
+    });
+    setSetting('security', next);
     return next;
   }
 
@@ -778,6 +797,8 @@ export function createDb(dbPath = process.env.DB_PATH || './data/renewals.db') {
     saveAppearanceConfig,
     getFxConfig,
     saveFxConfig,
+    getSecurityConfig,
+    saveSecurityConfig,
     hasSentNotification,
     insertNotificationLog,
     listNotificationLogs,

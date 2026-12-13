@@ -73,6 +73,13 @@ export const state = {
     messageTemplate: ''
   },
   reminderLogs: [],
+  auth: {
+    enabled: true,
+    setupRequired: false,
+    authenticated: false,
+    accessMode: 'private',
+    passwordSource: 'db'
+  },
   // Track live unsaved CSS studio draft
   cssDraft: {
     scope: 'global', // 'global' | 'calendar'
@@ -205,6 +212,10 @@ export function getCalendarById(id) {
 
 export function getServerById(id) {
   return state.servers.find((s) => s.id === id) || null;
+}
+
+export function isReadOnlyMode() {
+  return !state.auth.authenticated;
 }
 
 /**

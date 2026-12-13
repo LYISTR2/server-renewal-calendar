@@ -53,6 +53,7 @@
       </div>
 
       <div class="cal-actions">
+        <span class="readonly-badge" id="readonly-badge" hidden title="当前处于访客只读浏览模式，已自动隐藏隐私信息">只读浏览</span>
         <button type="button" class="btn btn-primary" id="btn-add-server" title="添加服务器 (N)">
           <span class="btn-plus" aria-hidden="true">+</span>
           <span>添加服务器</span>
@@ -68,8 +69,14 @@
           <span>自定义 CSS</span>
           <span class="css-active-indicator" id="css-active-indicator" hidden></span>
         </button>
-        <button type="button" class="btn btn-outline" id="btn-logout" hidden title="锁定并退出当前访问会话">
+        <button type="button" class="btn btn-outline" id="btn-open-security" title="切换访问模式与修改管理员密码">
+          <span>安全</span>
+        </button>
+        <button type="button" class="btn btn-outline" id="btn-logout" hidden title="退出管理员会话并锁定编辑权限">
           <span>锁定</span>
+        </button>
+        <button type="button" class="btn btn-primary" id="btn-admin-login" hidden title="登录管理员账号以编辑日历">
+          <span>管理员登录</span>
         </button>
       </div>
     </header>
@@ -136,7 +143,7 @@
     <footer class="cal-footer">
       <div class="cal-legend">
         <span class="legend-item"><i class="legend-swatch legend-swatch--solid"></i>当期续费</span>
-        <span class="legend-item"><i class="legend-swatch legend-swatch--dashed"></i>未来周期预计</span>
+        <span class="legend-item"><i class="legend-swatch legend-swatch--dashed"></i>跨月 / 未来周期续费</span>
         <span class="legend-item"><i class="legend-swatch legend-swatch--urgent"></i>提醒窗口 / 已过期</span>
         <span class="legend-item" id="cal-active-count-text">共 0 台运行中服务器</span>
       </div>
@@ -193,7 +200,7 @@
             <input type="text" id="srv-region" placeholder="例如：Tokyo / HK / Frankfurt" maxlength="80" />
           </div>
 
-          <div class="field">
+          <div class="field" id="srv-ip-field">
             <label for="srv-ip">IP / 主机标识</label>
             <input type="text" id="srv-ip" placeholder="例如：45.32.x.x 或 node-01" maxlength="80" />
           </div>
@@ -252,14 +259,14 @@
             <label for="srv-next-renewal-date">下次续费日期 *</label>
             <input type="date" id="srv-next-renewal-date" required />
           </div>
-          <div class="field">
+          <div class="field" id="srv-remind-override-field">
             <label for="srv-remind-days-override">提前提醒天数覆盖</label>
             <input type="number" id="srv-remind-days-override" min="0" max="60" step="1" placeholder="留空则使用全局默认 (2天)" />
           </div>
         </div>
 
         <div class="form-checks">
-          <label class="check-label">
+          <label class="check-label" id="srv-remind-check-wrap">
             <input type="checkbox" id="srv-remind-enabled" checked />
             <span>启用 Telegram 到期提醒</span>
           </label>
@@ -269,12 +276,12 @@
           </label>
         </div>
 
-        <div class="form-grid">
-          <div class="field form-span-2">
+        <div class="form-grid" id="srv-private-extra-grid">
+          <div class="field form-span-2" id="srv-url-field">
             <label for="srv-renewal-url">续费 / 控制台链接</label>
             <input type="url" id="srv-renewal-url" placeholder="https://console.example.com/billing" />
           </div>
-          <div class="field form-span-2">
+          <div class="field form-span-2" id="srv-notes-field">
             <label for="srv-notes">备注</label>
             <textarea id="srv-notes" rows="2" placeholder="配置规格、优惠码或续费注意事项..."></textarea>
           </div>
@@ -283,7 +290,8 @@
         <footer class="panel-footer">
           <button type="button" class="btn btn-danger-outline" id="btn-delete-server" hidden>删除服务器</button>
           <div class="panel-footer-right">
-            <button type="button" class="btn btn-outline" data-close="modal-server">取消</button>
+            <button type="button" class="btn btn-outline" data-close="modal-server" id="btn-cancel-server">取消</button>
+            <button type="button" class="btn btn-primary" id="btn-srv-login-edit" hidden>管理员登录以编辑</button>
             <button type="submit" class="btn btn-primary" id="btn-save-server">保存服务器</button>
           </div>
         </footer>
@@ -604,7 +612,7 @@
         </div>
 
         <!-- FX Rates & Base Currency Settings -->
-        <div class="drawer-section">
+        <div class="drawer-section" id="analytics-fx-section">
           <div class="section-heading">
             <span>基准币种与汇率换算</span>
             <span class="section-meta">相对人民币 (CNY) 基准率</span>
@@ -643,8 +651,54 @@
           </form>
         </div>
 
+        <!-- Access Mode & Admin Password Security Settings -->
+        <div class="drawer-section" id="analytics-security-section">
+          <div class="section-heading">
+            <span>访问权限与管理员密码</span>
+            <span class="section-meta" id="sec-source-badge">网页加密托管</span>
+          </div>
+
+          <div class="security-box">
+            <div class="field">
+              <label for="sec-access-mode">未登录访客访问模式</label>
+              <select id="sec-access-mode">
+                <option value="private">全站私密锁屏 — 未输入管理员密码禁止查看任何内容</option>
+                <option value="public_readonly">访客只读浏览 — 可看排期与消费统计（自动隐藏 IP/备注/链接/TG），登录可编辑</option>
+              </select>
+              <p class="field-hint">切换模式即时生效；在「访客只读」模式下，所有增删改、导出与隐私字段在后端均严格受密码保护。</p>
+            </div>
+            <div class="fx-form-footer">
+              <button type="button" class="btn btn-primary btn-sm" id="btn-sec-save-mode">保存访问模式</button>
+            </div>
+          </div>
+
+          <form id="form-sec-password" class="security-box">
+            <div class="field">
+              <label>修改管理员密码</label>
+              <p class="field-hint" id="sec-env-note" hidden>当前密码由环境变量 <code>APP_PASSWORD</code> 托管，如需修改密码请更新服务器或 Cloudflare 环境变量。</p>
+            </div>
+            <div class="field" id="sec-pw-fields-current">
+              <label for="sec-current-password">当前管理员密码 *</label>
+              <input type="password" id="sec-current-password" autocomplete="current-password" placeholder="输入当前管理员密码" />
+            </div>
+            <div class="form-grid" id="sec-pw-fields-new">
+              <div class="field">
+                <label for="sec-new-password">新管理员密码 (至少 6 位) *</label>
+                <input type="password" id="sec-new-password" minlength="6" maxlength="128" autocomplete="new-password" placeholder="至少 6 位字符" />
+              </div>
+              <div class="field">
+                <label for="sec-confirm-password">确认新密码 *</label>
+                <input type="password" id="sec-confirm-password" minlength="6" maxlength="128" autocomplete="new-password" placeholder="再次输入新密码" />
+              </div>
+            </div>
+            <div class="fx-form-footer" id="sec-pw-footer">
+              <button type="submit" class="btn btn-outline btn-sm" id="btn-sec-save-password">更新管理员密码</button>
+            </div>
+          </form>
+        </div>
+
         <!-- Data Backup / Restore / Reset Demo -->
-        <div class="drawer-section">
+        <div class="drawer-section" id="analytics-backup-section">
           <div class="section-heading">
             <span>数据备份与迁移</span>
             <span class="section-meta">JSON 格式</span>
@@ -662,25 +716,44 @@
   </div>
 
   <!-- =====================================================================
-       AUTH LOCK OVERLAY (shown only when APP_PASSWORD is enabled)
+       AUTH SETUP & LOGIN OVERLAY
        ===================================================================== -->
   <div class="auth-overlay" id="auth-overlay" hidden aria-modal="true" role="dialog" aria-labelledby="auth-overlay-title">
     <div class="auth-card">
       <div class="auth-header">
-        <span class="cal-eyebrow">SERVER RENEWAL CALENDAR</span>
+        <div class="auth-header-top">
+          <span class="cal-eyebrow" id="auth-overlay-eyebrow">SERVER RENEWAL CALENDAR</span>
+          <button type="button" class="btn-close" id="btn-auth-close" hidden aria-label="返回只读浏览">×</button>
+        </div>
         <h2 class="auth-title" id="auth-overlay-title">访问验证</h2>
-        <p class="auth-subtitle">当前日历已启用密码保护，请输入访问密码以解锁。</p>
+        <p class="auth-subtitle" id="auth-overlay-subtitle">当前日历已启用密码保护，请输入管理员密码以解锁。</p>
       </div>
       <form id="form-auth-login" class="auth-form">
         <div class="field">
-          <label for="auth-password-input">访问密码</label>
+          <label for="auth-password-input" id="auth-password-label">管理员密码</label>
           <input
             type="password"
             id="auth-password-input"
             autocomplete="current-password"
             required
-            placeholder="请输入访问密码"
+            placeholder="请输入管理员密码"
           />
+        </div>
+        <div class="field" id="auth-confirm-wrap" hidden>
+          <label for="auth-password-confirm">确认管理员密码 *</label>
+          <input
+            type="password"
+            id="auth-password-confirm"
+            autocomplete="new-password"
+            placeholder="请再次输入管理员密码"
+          />
+        </div>
+        <div class="field" id="auth-mode-wrap" hidden>
+          <label for="auth-setup-mode">未登录访客访问权限</label>
+          <select id="auth-setup-mode">
+            <option value="private">全站私密锁屏（推荐 · 未输入密码禁止查看或修改）</option>
+            <option value="public_readonly">访客只读浏览（可看排期与统计，管理员登录可编辑）</option>
+          </select>
         </div>
         <p class="auth-error" id="auth-error" hidden></p>
         <button type="submit" class="btn btn-primary auth-submit" id="btn-auth-submit">解锁日历</button>

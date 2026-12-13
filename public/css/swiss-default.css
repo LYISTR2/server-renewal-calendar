@@ -350,6 +350,26 @@ textarea {
   display: inline-block;
 }
 
+.readonly-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px dashed var(--border-strong);
+  background: var(--bg-header);
+  color: var(--ink-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+body.is-readonly .cal-cell-add,
+body.is-readonly .cal-tab-edit,
+body.is-readonly #btn-add-calendar {
+  display: none !important;
+}
+
 /* ==========================================================================
    4. Multi-Calendar Switcher + Inline Swiss KPI Strip (.cal-subbar)
    ========================================================================== */
@@ -767,10 +787,18 @@ textarea {
   border-left: 3px solid var(--accent);
 }
 
-.renewal-chip--projected {
+.renewal-chip--projected,
+.renewal-chip--future {
   border-style: dashed;
   border-left-style: solid;
-  opacity: 0.86;
+}
+
+.renewal-chip--projected {
+  opacity: 0.88;
+}
+
+.renewal-chip--future {
+  opacity: 0.94;
 }
 
 .renewal-chip--paused {
@@ -848,10 +876,13 @@ textarea {
   color: var(--accent-ink);
 }
 
-.chip-badge--projected {
+.chip-badge--projected,
+.chip-badge--countdown {
   border: 1px solid var(--border-grid);
   color: var(--ink-secondary);
   background: var(--bg-header);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .chip-badge--paused {
@@ -2138,6 +2169,24 @@ textarea {
   gap: 8px;
 }
 
+.security-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border-grid);
+  background: var(--bg-header);
+}
+
+.security-box code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 0 4px;
+  border: 1px solid var(--border-grid);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+}
+
 /* ==========================================================================
    14. Telegram Schedule Note, Auth Lock Overlay & Toast Notifications
    ========================================================================== */
@@ -2172,14 +2221,18 @@ textarea {
   padding: 20px;
 }
 
+.auth-overlay--modal {
+  background: rgba(10, 10, 10, 0.44);
+}
+
 .auth-card {
   width: 100%;
-  max-width: 400px;
+  max-width: 420px;
   background: var(--bg-surface);
   border: 2px solid var(--border-strong);
   border-top: 4px solid var(--accent);
   border-radius: var(--radius);
-  padding: 26px 24px 24px;
+  padding: 24px 24px 24px;
   display: flex;
   flex-direction: column;
   gap: 18px;
@@ -2191,6 +2244,13 @@ textarea {
   gap: 6px;
   padding-bottom: 14px;
   border-bottom: 1px solid var(--border-grid);
+}
+
+.auth-header-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .auth-title {

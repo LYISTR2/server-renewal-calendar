@@ -540,18 +540,45 @@ describe('Cloudflare Worker fetch() & scheduled() integration', () => {
     const health = await healthRes.json();
     assert.equal(health.ok, true);
 
-    // Auth disabled by default
+    // Fresh deployment requires initial admin password setup before allowing data access
     const authStatusRes = await worker.fetch(
       new Request('https://cal.example.com/api/auth/status'),
       env,
       ctx,
     );
     assert.equal(authStatusRes.status, 200);
-    assert.deepEqual(await authStatusRes.json(), { enabled: false, authenticated: true });
+    assert.deepEqual(await authStatusRes.json(), {
+      enabled: true,
+      setupRequired: true,
+      authenticated: false,
+      accessMode: 'private',
+      passwordSource: 'none',
+    });
+
+    const preSetupBoot = await worker.fetch(
+      new Request('https://cal.example.com/api/bootstrap?year=2026&month=3&calendarId=all'),
+      env,
+      ctx,
+    );
+    assert.equal(preSetupBoot.status, 401);
+
+    const setupRes = await worker.fetch(
+      new Request('https://cal.example.com/api/auth/setup', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ password: 'worker-admin-password', accessMode: 'public_readonly' }),
+      }),
+      env,
+      ctx,
+    );
+    assert.equal(setupRes.status, 200);
+    const adminCookie = extractCookiePair(setupRes);
 
     // Bootstrap auto-initializes cleanly with zero pre-seeded demo data
     const bootRes = await worker.fetch(
-      new Request('https://cal.example.com/api/bootstrap?year=2026&month=3&calendarId=all'),
+      new Request('https://cal.example.com/api/bootstrap?year=2026&month=3&calendarId=all', {
+        headers: { cookie: adminCookie.pair },
+      }),
       env,
       ctx,
     );
@@ -564,7 +591,7 @@ describe('Cloudflare Worker fetch() & scheduled() integration', () => {
     const createCalRes = await worker.fetch(
       new Request('https://cal.example.com/api/calendars', {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', cookie: adminCookie.pair },
         body: JSON.stringify({ name: 'Worker Cal', color: '#E1251B' }),
       }),
       env,
@@ -576,10 +603,12 @@ describe('Cloudflare Worker fetch() & scheduled() integration', () => {
     const createSrvRes = await worker.fetch(
       new Request('https://cal.example.com/api/servers', {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', cookie: adminCookie.pair },
         body: JSON.stringify({
           calendar_id: calendar.id,
           name: 'Edge-01',
+          ip: '203.0.113.9',
+          notes: 'secret worker note',
           amount: 10,
           currency: 'USD',
           billing_cycle: 'monthly',
@@ -592,10 +621,33 @@ describe('Cloudflare Worker fetch() & scheduled() integration', () => {
     assert.equal(createSrvRes.status, 201);
     const { server } = await createSrvRes.json();
 
-    const renewRes = await worker.fetch(
+    // Unauthenticated visitor in public_readonly mode can read redacted bootstrap, but cannot mutate
+    const publicBootRes = await worker.fetch(
+      new Request('https://cal.example.com/api/bootstrap?year=2026&month=1&calendarId=all'),
+      env,
+      ctx,
+    );
+    assert.equal(publicBootRes.status, 200);
+    const publicBoot = await publicBootRes.json();
+    assert.equal(publicBoot.readOnly, true);
+    assert.equal(publicBoot.servers[0].ip, '');
+    assert.equal(publicBoot.servers[0].notes, '');
+
+    const publicWriteAttempt = await worker.fetch(
       new Request(`https://cal.example.com/api/servers/${server.id}/renew`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
+        body: '{}',
+      }),
+      env,
+      ctx,
+    );
+    assert.equal(publicWriteAttempt.status, 401);
+
+    const renewRes = await worker.fetch(
+      new Request(`https://cal.example.com/api/servers/${server.id}/renew`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: adminCookie.pair },
         body: '{}',
       }),
       env,
@@ -608,7 +660,7 @@ describe('Cloudflare Worker fetch() & scheduled() integration', () => {
     const cssRes = await worker.fetch(
       new Request('https://cal.example.com/api/settings/appearance', {
         method: 'PUT',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', cookie: adminCookie.pair },
         body: JSON.stringify({ preset: 'blueprint', globalCss: ':root { --accent: #0047AB; }' }),
       }),
       env,
@@ -636,7 +688,13 @@ describe('Cloudflare Worker fetch() & scheduled() integration', () => {
       ctx,
     );
     assert.equal(statusBefore.status, 200);
-    assert.deepEqual(await statusBefore.json(), { enabled: true, authenticated: false });
+    assert.deepEqual(await statusBefore.json(), {
+      enabled: true,
+      setupRequired: false,
+      authenticated: false,
+      accessMode: 'private',
+      passwordSource: 'env',
+    });
 
     // Protected route returns 401 authRequired
     const unauthBoot = await worker.fetch(
@@ -687,7 +745,13 @@ describe('Cloudflare Worker fetch() & scheduled() integration', () => {
       env,
       ctx,
     );
-    assert.deepEqual(await statusAuthed.json(), { enabled: true, authenticated: true });
+    assert.deepEqual(await statusAuthed.json(), {
+      enabled: true,
+      setupRequired: false,
+      authenticated: true,
+      accessMode: 'private',
+      passwordSource: 'env',
+    });
 
     const authedBoot = await worker.fetch(
       new Request('https://cal.example.com/api/bootstrap?year=2026&month=3'),

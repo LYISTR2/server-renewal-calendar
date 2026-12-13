@@ -21,12 +21,17 @@ import {
 } from './telegram.js';
 import {
   getAuthStatus,
+  getRequestAuthState,
   handleLogin,
   handleLogout,
-  isAuthEnabled,
-  isRequestAuthenticated,
+  handleSetup,
+  handleUpdateAuthSettings,
   timingSafeEqualString,
 } from './auth.js';
+import {
+  redactServerForPublic,
+  redactTelegramForPublic,
+} from './db-schema.js';
 import { syncFxRates } from './fx.js';
 
 const MAX_BODY_BYTES = 1024 * 1024; // 1MB
@@ -480,8 +485,8 @@ export async function handleApiRequest(request, options = {}) {
     return getTodayInTimezone(tg.timezone || 'Asia/Shanghai', nowFn());
   }
 
-  async function buildCalendarViewPayload(includeBootstrap = false) {
-    const [today, calendars, allServers, fx, telegramCfg] = await Promise.all([
+  async function buildCalendarViewPayload(includeBootstrap = false, { readOnly = false } = {}) {
+    const [today, calendars, rawAllServers, fx, telegramCfg] = await Promise.all([
       getToday(),
       db.listCalendars(),
       db.listServers(),
@@ -489,6 +494,7 @@ export async function handleApiRequest(request, options = {}) {
       db.getTelegramConfig(false),
     ]);
 
+    const allServers = readOnly ? rawAllServers.map(redactServerForPublic) : rawAllServers;
     const { year, month } = parseYearMonth(searchParams, today);
     const calendarId = (searchParams.get('calendarId') || 'all').trim() || 'all';
 
@@ -528,13 +534,14 @@ export async function handleApiRequest(request, options = {}) {
         month,
         today,
         calendarId,
+        readOnly,
         calendars,
         servers: allServers,
         eventsByDate,
         summary,
         appearance,
         fx,
-        telegram: telegramCfg,
+        telegram: readOnly ? redactTelegramForPublic(telegramCfg) : telegramCfg,
       };
     }
 
@@ -543,6 +550,7 @@ export async function handleApiRequest(request, options = {}) {
       month,
       today,
       calendarId,
+      readOnly,
       servers: scopedServers,
       eventsByDate,
       summary,
@@ -562,14 +570,20 @@ export async function handleApiRequest(request, options = {}) {
     // 2. Public auth endpoints
     if (pathname === '/api/auth/status') {
       if (method !== 'GET') return jsonResponse({ error: 'Method Not Allowed' }, 405);
-      const status = await getAuthStatus(request, env, nowFn().getTime());
+      const status = await getAuthStatus(request, env, nowFn().getTime(), db);
       return jsonResponse(status, 200);
+    }
+
+    if (pathname === '/api/auth/setup') {
+      if (method !== 'POST') return jsonResponse({ error: 'Method Not Allowed' }, 405);
+      const body = await readJsonBody(request, { allowEmpty: true });
+      return await handleSetup(request, env, db, body, nowFn().getTime());
     }
 
     if (pathname === '/api/auth/login') {
       if (method !== 'POST') return jsonResponse({ error: 'Method Not Allowed' }, 405);
       const body = await readJsonBody(request, { allowEmpty: true });
-      return await handleLogin(request, env, body, nowFn().getTime());
+      return await handleLogin(request, env, body, nowFn().getTime(), db);
     }
 
     if (pathname === '/api/auth/logout') {
@@ -577,7 +591,9 @@ export async function handleApiRequest(request, options = {}) {
       return handleLogout(request);
     }
 
-    // 3. Cron HTTP trigger (protected by optional CRON_SECRET, exempt from APP_PASSWORD cookie)
+    const authState = await getRequestAuthState(request, env, db, nowFn().getTime());
+
+    // 3. Cron HTTP trigger (protected by CRON_SECRET when configured, else requires admin auth)
     if (pathname === '/api/cron/check-reminders') {
       if (method !== 'POST') return jsonResponse({ error: 'Method Not Allowed' }, 405);
 
@@ -591,11 +607,15 @@ export async function handleApiRequest(request, options = {}) {
         if (!ok) {
           return jsonResponse({ error: 'Unauthorized: invalid cron secret' }, 401);
         }
-      } else if (isAuthEnabled(env)) {
-        const authed = await isRequestAuthenticated(request, env, nowFn().getTime());
-        if (!authed) {
-          return jsonResponse({ error: 'Unauthorized', authRequired: true }, 401);
-        }
+      } else if (!authState.authenticated) {
+        return jsonResponse(
+          {
+            error: 'Unauthorized',
+            authRequired: true,
+            setupRequired: authState.setupRequired,
+          },
+          401
+        );
       }
 
       const body = await readJsonBody(request, { allowEmpty: true });
@@ -617,21 +637,74 @@ export async function handleApiRequest(request, options = {}) {
       return jsonResponse(result, 200);
     }
 
-    // 4. Optional APP_PASSWORD guard for all other /api/* endpoints
-    if (isAuthEnabled(env)) {
-      const authed = await isRequestAuthenticated(request, env, nowFn().getTime());
-      if (!authed) {
+    // 4. Admin-only security settings endpoint
+    if (pathname === '/api/auth/settings') {
+      if (method !== 'PUT') return jsonResponse({ error: 'Method Not Allowed' }, 405);
+      if (!authState.authenticated) {
+        return jsonResponse(
+          {
+            error: '请先验证管理员密码',
+            authRequired: true,
+            setupRequired: authState.setupRequired,
+          },
+          401
+        );
+      }
+      const body = await readJsonBody(request);
+      return await handleUpdateAuthSettings(request, env, db, body, nowFn().getTime());
+    }
+
+    // 5. Auth & dual access-mode guard for all data/mutation endpoints
+    if (authState.setupRequired) {
+      return jsonResponse(
+        {
+          error: '请先设置初始管理员密码',
+          authRequired: true,
+          setupRequired: true,
+        },
+        401
+      );
+    }
+
+    const isReadOnlyVisitor =
+      !authState.authenticated && authState.accessMode === 'public_readonly';
+
+    if (!authState.authenticated) {
+      if (authState.accessMode !== 'public_readonly') {
         return jsonResponse({ error: 'Unauthorized', authRequired: true }, 401);
+      }
+
+      // In public_readonly mode, only safe public GET routes are allowed;
+      // all mutations (POST/PUT/DELETE) and sensitive admin GET endpoints require login.
+      const isPublicSafeGet =
+        method === 'GET' &&
+        (pathname === '/api/bootstrap' ||
+          pathname === '/api/calendar-view' ||
+          pathname === '/api/calendars' ||
+          /^\/api\/calendars\/[^/]+$/.test(pathname) ||
+          pathname === '/api/servers' ||
+          pathname === '/api/settings/appearance' ||
+          pathname === '/api/settings/fx');
+
+      if (!isPublicSafeGet) {
+        return jsonResponse(
+          {
+            error: '当前为访客只读模式，请先登录管理员以执行编辑或管理操作',
+            authRequired: true,
+            readOnly: true,
+          },
+          401
+        );
       }
     }
 
-    // 5. Bootstrap & Calendar View
+    // 6. Bootstrap & Calendar View
     if (method === 'GET' && pathname === '/api/bootstrap') {
-      return jsonResponse(await buildCalendarViewPayload(true), 200);
+      return jsonResponse(await buildCalendarViewPayload(true, { readOnly: isReadOnlyVisitor }), 200);
     }
 
     if (method === 'GET' && pathname === '/api/calendar-view') {
-      return jsonResponse(await buildCalendarViewPayload(false), 200);
+      return jsonResponse(await buildCalendarViewPayload(false, { readOnly: isReadOnlyVisitor }), 200);
     }
 
     // 6. Calendars CRUD
@@ -681,6 +754,24 @@ export async function handleApiRequest(request, options = {}) {
     // 7. Servers CRUD & Renew
     if (pathname === '/api/servers') {
       if (method === 'GET') {
+        if (isReadOnlyVisitor) {
+          const rawList = await db.listServers({
+            calendarId: searchParams.get('calendarId') || 'all',
+            status: searchParams.get('status') || '',
+          });
+          const q = (searchParams.get('search') || '').trim().toLowerCase();
+          const redacted = rawList.map(redactServerForPublic);
+          const filtered = q
+            ? redacted.filter(
+                (s) =>
+                  s.name.toLowerCase().includes(q) ||
+                  s.provider.toLowerCase().includes(q) ||
+                  s.region.toLowerCase().includes(q)
+              )
+            : redacted;
+          return jsonResponse({ servers: filtered }, 200);
+        }
+
         const servers = await db.listServers({
           calendarId: searchParams.get('calendarId') || 'all',
           status: searchParams.get('status') || '',

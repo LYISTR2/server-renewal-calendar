@@ -20,6 +20,7 @@ import {
   getActiveCalendar,
   getCalendarById,
   getServerById,
+  isReadOnlyMode,
   applyStylesToDom,
   showToast
 } from './state.js';
@@ -32,7 +33,9 @@ import {
 
 let callbacks = {
   onRefreshAll: async () => {},
-  onSelectCalendar: async () => {}
+  onSelectCalendar: async () => {},
+  onRequestAdminLogin: () => {},
+  onAuthStateChanged: () => {}
 };
 
 let tgClearTokenRequested = false;
@@ -146,7 +149,13 @@ function updateServerMonthlyPreview() {
 }
 
 export function openServerModal({ serverId = null, defaultDate = null } = {}) {
-  if (state.calendars.length === 0) {
+  const readOnly = isReadOnlyMode();
+  if (readOnly && !serverId) {
+    callbacks.onRequestAdminLogin();
+    return;
+  }
+
+  if (!readOnly && state.calendars.length === 0) {
     showToast('请先创建一个续费日历表', 'error');
     openCalendarModal(null);
     return;
@@ -160,20 +169,29 @@ export function openServerModal({ serverId = null, defaultDate = null } = {}) {
   }
 
   const srv = serverId ? getServerById(serverId) : null;
+  if (readOnly && !srv) {
+    return;
+  }
+
   const titleEl = document.getElementById('server-modal-title');
   const renewBanner = document.getElementById('srv-renew-banner');
   const renewDesc = document.getElementById('srv-renew-desc');
   const deleteBtn = document.getElementById('btn-delete-server');
+  const saveBtn = document.getElementById('btn-save-server');
+  const loginEditBtn = document.getElementById('btn-srv-login-edit');
+  const cancelBtn = document.getElementById('btn-cancel-server');
 
   document.getElementById('srv-id').value = srv ? srv.id : '';
 
   if (srv) {
-    if (titleEl) titleEl.textContent = `编辑服务器 · ${srv.name}`;
-    if (renewBanner) renewBanner.hidden = false;
+    if (titleEl) {
+      titleEl.textContent = readOnly ? `服务器详情 · ${srv.name}` : `编辑服务器 · ${srv.name}`;
+    }
+    if (renewBanner) renewBanner.hidden = readOnly;
     if (renewDesc) {
       renewDesc.textContent = `当前到期日 ${srv.next_renewal_date}（${formatCycle(srv.billing_cycle, srv.custom_interval)}），点击顺延一个周期`;
     }
-    if (deleteBtn) deleteBtn.hidden = false;
+    if (deleteBtn) deleteBtn.hidden = readOnly;
 
     document.getElementById('srv-calendar-id').value = srv.calendar_id;
     document.getElementById('srv-name').value = srv.name || '';
@@ -222,10 +240,33 @@ export function openServerModal({ serverId = null, defaultDate = null } = {}) {
     document.getElementById('srv-notes').value = '';
   }
 
+  for (const privateId of [
+    'srv-ip-field',
+    'srv-remind-override-field',
+    'srv-remind-check-wrap',
+    'srv-private-extra-grid'
+  ]) {
+    const el = document.getElementById(privateId);
+    if (el) el.hidden = readOnly;
+  }
+
+  if (saveBtn) saveBtn.hidden = readOnly;
+  if (loginEditBtn) loginEditBtn.hidden = !readOnly;
+  if (cancelBtn) cancelBtn.textContent = readOnly ? '关闭' : '取消';
+
+  document
+    .querySelectorAll('#form-server input, #form-server select, #form-server textarea')
+    .forEach((ctrl) => {
+      if (ctrl.id === 'srv-id') return;
+      ctrl.disabled = readOnly;
+    });
+
   updateCustomIntervalField();
   updateServerMonthlyPreview();
   openOverlay('modal-server');
-  window.setTimeout(() => document.getElementById('srv-name')?.focus(), 30);
+  if (!readOnly) {
+    window.setTimeout(() => document.getElementById('srv-name')?.focus(), 30);
+  }
 }
 
 /* ==========================================================================
@@ -246,6 +287,10 @@ function setSelectedSwatch(hex) {
 }
 
 export function openCalendarModal(calendarId = null) {
+  if (isReadOnlyMode()) {
+    callbacks.onRequestAdminLogin();
+    return;
+  }
   const cal = calendarId ? getCalendarById(calendarId) : null;
   const titleEl = document.getElementById('calendar-modal-title');
   const deleteBtn = document.getElementById('btn-delete-calendar');
@@ -281,15 +326,21 @@ export function openDayModal(ymd) {
 
   let dailyTotal = 0;
   for (const ev of events) {
-    if (ev.status === 'active') dailyTotal += Number(ev.convertedAmount) || 0;
+    if (ev.status === 'active' && !ev.isFutureAnchor) {
+      dailyTotal += Number(ev.convertedAmount) || 0;
+    }
   }
 
   if (summaryEl) {
     summaryEl.innerHTML = `
       <span>当日共 ${events.length} 台服务器</span>
-      <span>运行中合计：${escapeHtml(formatMoney(dailyTotal, baseCurrency))}</span>
+      <span>当日应付合计：${escapeHtml(formatMoney(dailyTotal, baseCurrency))}</span>
     `;
   }
+
+  const dayAddBtn = document.getElementById('btn-day-add-server');
+  const readOnly = isReadOnlyMode();
+  if (dayAddBtn) dayAddBtn.hidden = readOnly;
 
   if (listEl) {
     if (events.length === 0) {
@@ -300,10 +351,24 @@ export function openDayModal(ymd) {
           const color = safeHexColor(ev.calendarColor);
           const cycle = formatCycle(ev.billingCycle, ev.customInterval);
           const flags = [];
-          if (ev.isOverdue) flags.push(`已过期 ${Math.abs(ev.daysLeft)} 天`);
-          else if (ev.isUrgent) flags.push(ev.daysLeft === 0 ? '今日到期' : `剩余 ${ev.daysLeft} 天`);
-          if (!ev.isPrimary) flags.push('未来周期预计');
-          if (ev.status === 'paused') flags.push('已暂停');
+          const dl = Number(ev.daysLeft) || 0;
+          if (ev.isFutureAnchor && ev.nextRenewalDate) {
+            flags.push(`下次续费 ${ev.nextRenewalDate}`);
+          }
+          if (ev.status === 'paused') {
+            flags.push('已暂停');
+          } else if (ev.isOverdue) {
+            flags.push(`已过期 ${Math.abs(dl)} 天`);
+          } else if (dl === 0) {
+            flags.push('今日到期');
+          } else if (dl === 1) {
+            flags.push('明日到期');
+          } else {
+            flags.push(`剩 ${dl} 天`);
+          }
+          if (!ev.isPrimary && !ev.isFutureAnchor) {
+            flags.push('未来周期预计');
+          }
 
           return `
             <div class="day-modal-item" style="--cal-color: ${color}">
@@ -322,7 +387,7 @@ export function openDayModal(ymd) {
                       : ''
                   }
                 </div>
-                <button type="button" class="btn btn-outline btn-sm" data-day-edit-server="${escapeHtml(ev.serverId)}">编辑</button>
+                <button type="button" class="btn btn-outline btn-sm" data-day-edit-server="${escapeHtml(ev.serverId)}">${readOnly ? '查看' : '编辑'}</button>
               </div>
             </div>
           `;
@@ -389,6 +454,10 @@ function syncCssStudioUi() {
 }
 
 export function openCssDrawer() {
+  if (isReadOnlyMode()) {
+    callbacks.onRequestAdminLogin();
+    return;
+  }
   state.cssDraft = {
     scope: 'global',
     preset: state.appearance?.preset || 'swiss-white',
@@ -584,6 +653,10 @@ function renderDryRunResults(res) {
 }
 
 export async function openTelegramDrawer() {
+  if (isReadOnlyMode()) {
+    callbacks.onRequestAdminLogin();
+    return;
+  }
   setTgFeedback('');
   const dryBox = document.getElementById('tg-dryrun-results');
   if (dryBox) dryBox.hidden = true;
@@ -802,6 +875,20 @@ export function renderAnalyticsDrawer() {
     }
   }
 
+  const readOnly = isReadOnlyMode();
+  const drawerTitleEl = document.getElementById('analytics-drawer-title');
+  if (drawerTitleEl) {
+    drawerTitleEl.textContent = readOnly ? '消费统计与现金流预测' : '消费统计、汇率与安全管理';
+  }
+  for (const adminSectionId of [
+    'analytics-fx-section',
+    'analytics-security-section',
+    'analytics-backup-section'
+  ]) {
+    const secEl = document.getElementById(adminSectionId);
+    if (secEl) secEl.hidden = readOnly;
+  }
+
   // Populate FX form
   const fx = state.fx || { baseCurrency: 'CNY', autoUpdate: true, rates: {} };
   const baseSelect = document.getElementById('fx-base-currency');
@@ -817,27 +904,54 @@ export function renderAnalyticsDrawer() {
     autoUpdateCheckbox.checked = fx.autoUpdate !== false;
   }
   renderFxSyncStatus(fx);
+
+  // Populate Security settings
+  const modeSelect = document.getElementById('sec-access-mode');
+  if (modeSelect) {
+    modeSelect.value = state.auth.accessMode || 'private';
+  }
+  const isEnvPassword = state.auth.passwordSource === 'env';
+  const sourceBadge = document.getElementById('sec-source-badge');
+  if (sourceBadge) {
+    sourceBadge.textContent = isEnvPassword ? 'APP_PASSWORD 环境变量托管' : '网页加密托管';
+  }
+  const envNote = document.getElementById('sec-env-note');
+  if (envNote) envNote.hidden = !isEnvPassword;
+  for (const pwWrapId of ['sec-pw-fields-current', 'sec-pw-fields-new', 'sec-pw-footer']) {
+    const el = document.getElementById(pwWrapId);
+    if (el) el.hidden = isEnvPassword;
+  }
 }
 
-export function openAnalyticsDrawer() {
+export function openAnalyticsDrawer({ scrollToSecurity = false } = {}) {
   renderAnalyticsDrawer();
   openOverlay('drawer-analytics');
-  api
-    .getFx()
-    .then((freshFx) => {
-      if (!freshFx) return;
-      const changed =
-        freshFx.lastUpdatedAt !== state.fx?.lastUpdatedAt ||
-        freshFx.lastError !== state.fx?.lastError ||
-        freshFx.source !== state.fx?.source;
-      state.fx = { ...state.fx, ...freshFx };
-      if (changed) {
-        renderAnalyticsDrawer();
-      }
-    })
-    .catch(() => {
-      // Ignore transient background fetch error on drawer open
-    });
+  if (scrollToSecurity && !isReadOnlyMode()) {
+    window.setTimeout(() => {
+      document.getElementById('analytics-security-section')?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start'
+      });
+    }, 40);
+  }
+  if (!isReadOnlyMode()) {
+    api
+      .getFx()
+      .then((freshFx) => {
+        if (!freshFx) return;
+        const changed =
+          freshFx.lastUpdatedAt !== state.fx?.lastUpdatedAt ||
+          freshFx.lastError !== state.fx?.lastError ||
+          freshFx.source !== state.fx?.source;
+        state.fx = { ...state.fx, ...freshFx };
+        if (changed) {
+          renderAnalyticsDrawer();
+        }
+      })
+      .catch(() => {
+        // Ignore transient background fetch error on drawer open
+      });
+  }
 }
 
 /* ==========================================================================
@@ -931,6 +1045,11 @@ export function initDrawers(cb) {
     } catch (err) {
       showToast(err.message, 'error');
     }
+  });
+
+  document.getElementById('btn-srv-login-edit')?.addEventListener('click', () => {
+    closeOverlay('modal-server');
+    callbacks.onRequestAdminLogin();
   });
 
   document.getElementById('btn-delete-server')?.addEventListener('click', async () => {
@@ -1387,6 +1506,72 @@ export function initDrawers(cb) {
       showToast(`导入失败：${err.message}`, 'error');
     } finally {
       e.target.value = '';
+    }
+  });
+
+  document.getElementById('btn-sec-save-mode')?.addEventListener('click', async () => {
+    const accessMode = document.getElementById('sec-access-mode')?.value || 'private';
+    const btn = document.getElementById('btn-sec-save-mode');
+    if (btn) btn.disabled = true;
+    try {
+      const res = await api.updateAuthSettings({ accessMode });
+      state.auth.accessMode = res?.accessMode || accessMode;
+      callbacks.onAuthStateChanged();
+      renderAnalyticsDrawer();
+      showToast(
+        state.auth.accessMode === 'public_readonly'
+          ? '已切换为「访客只读浏览 · 管理员登录可编辑」模式'
+          : '已切换为「全站私密锁屏」模式',
+        'success'
+      );
+    } catch (err) {
+      showToast(`保存访问模式失败：${err.message}`, 'error');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+
+  document.getElementById('form-sec-password')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const curInput = document.getElementById('sec-current-password');
+    const newInput = document.getElementById('sec-new-password');
+    const confirmInput = document.getElementById('sec-confirm-password');
+    const currentPassword = curInput?.value || '';
+    const newPassword = newInput?.value || '';
+    const confirmPassword = confirmInput?.value || '';
+
+    if (!currentPassword) {
+      showToast('请输入当前管理员密码', 'error');
+      curInput?.focus();
+      return;
+    }
+    if (newPassword.length < 6) {
+      showToast('新管理员密码长度至少需要 6 位', 'error');
+      newInput?.focus();
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      showToast('两次输入的新密码不一致，请核对', 'error');
+      confirmInput?.focus();
+      return;
+    }
+
+    const btn = document.getElementById('btn-sec-save-password');
+    if (btn) btn.disabled = true;
+    try {
+      const res = await api.updateAuthSettings({
+        currentPassword,
+        newPassword
+      });
+      if (curInput) curInput.value = '';
+      if (newInput) newInput.value = '';
+      if (confirmInput) confirmInput.value = '';
+      if (res?.passwordSource) state.auth.passwordSource = res.passwordSource;
+      showToast('管理员密码已更新，其他已登录会话已自动失效', 'success');
+    } catch (err) {
+      showToast(`修改密码失败：${err.message}`, 'error');
+    } finally {
+      if (btn) btn.disabled = false;
     }
   });
 

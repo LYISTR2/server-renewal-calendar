@@ -12,6 +12,7 @@ import {
   monthlyEquivalentInOriginalCurrency,
   convertCurrency,
   computeSummary,
+  buildEventsByDate,
 } from '../src/renewal-math.js';
 
 const DEFAULT_FX = {
@@ -418,5 +419,88 @@ describe('computeSummary', () => {
     assert.equal(usdSummary.monthlyAverage, expectedMonthlyUsd);
     const expectedAnnualUsd = Math.round((301 / 7.25) * 12 * 100) / 100;
     assert.ok(Math.abs(usdSummary.annualTotal - expectedAnnualUsd) <= 0.02);
+  });
+});
+
+describe('buildEventsByDate current-month future server display & countdowns', () => {
+  const calendars = [{ id: 'cal-1', name: '服务器', color: '#0A7A4B' }];
+
+  it('displays future-month servers on their clamped day-of-month in the current month with exact daysLeft countdown', () => {
+    const servers = [
+      {
+        id: 'srv-jan',
+        calendar_id: 'cal-1',
+        name: 'Next-Month-VPS',
+        amount: 20,
+        currency: 'USD',
+        billing_cycle: 'monthly',
+        next_renewal_date: '2027-01-05', // 23 days after 2026-12-13
+        status: 'active',
+        remind_enabled: 1,
+      },
+      {
+        id: 'srv-aug-end',
+        calendar_id: 'cal-1',
+        name: 'Annual-31st',
+        amount: 199,
+        currency: 'CNY',
+        billing_cycle: 'yearly',
+        next_renewal_date: '2026-08-31',
+        status: 'active',
+        remind_enabled: 1,
+      },
+      {
+        id: 'srv-cancelled',
+        calendar_id: 'cal-1',
+        name: 'Cancelled-Box',
+        amount: 50,
+        currency: 'CNY',
+        billing_cycle: 'yearly',
+        next_renewal_date: '2027-05-10',
+        status: 'cancelled',
+      },
+    ];
+
+    // 1. Viewing current month 2026-12 (today = 2026-12-13):
+    // srv-jan (due 2027-01-05) appears on 2026-12-05 as isFutureAnchor with daysLeft = 23!
+    const decEvents = buildEventsByDate({
+      servers: [servers[0], servers[2]],
+      calendars,
+      year: 2026,
+      month: 12,
+      todayYmd: '2026-12-13',
+    });
+    assert.ok(decEvents['2026-12-05'], 'future server should anchor onto day 05 of current month');
+    assert.equal(decEvents['2026-12-05'].length, 1);
+    const evJan = decEvents['2026-12-05'][0];
+    assert.equal(evJan.serverId, 'srv-jan');
+    assert.equal(evJan.isFutureAnchor, true);
+    assert.equal(evJan.isPrimary, false);
+    assert.equal(evJan.isOverdue, false);
+    assert.equal(evJan.daysLeft, 23);
+    assert.equal(evJan.nextRenewalDate, '2027-01-05');
+    assert.equal(decEvents['2026-12-10'], undefined, 'cancelled servers must remain hidden');
+
+    // 2. Month-end clamping in February current month (2026-02-10, non-leap -> day 31 clamps to 2026-02-28)
+    const febEvents = buildEventsByDate({
+      servers: [servers[1]],
+      calendars,
+      year: 2026,
+      month: 2,
+      todayYmd: '2026-02-10',
+    });
+    assert.ok(febEvents['2026-02-28'], '31st due date must clamp to Feb 28 in current month');
+    assert.equal(febEvents['2026-02-28'][0].daysLeft, diffDays('2026-02-10', '2026-08-31'));
+    assert.equal(febEvents['2026-02-28'][0].isFutureAnchor, true);
+
+    // 3. Viewing a non-current month (e.g. 2026-05 when today is 2026-02-10) only shows May renewals
+    const mayEvents = buildEventsByDate({
+      servers: [servers[1]],
+      calendars,
+      year: 2026,
+      month: 5,
+      todayYmd: '2026-02-10',
+    });
+    assert.deepEqual(mayEvents, {});
   });
 });

@@ -7,7 +7,8 @@ import {
   MONTH_NAMES_CN,
   escapeHtml,
   formatMoney,
-  formatCycle
+  formatCycle,
+  isReadOnlyMode
 } from './state.js';
 
 const MAX_CHIPS_PER_CELL = 3;
@@ -52,46 +53,70 @@ function buildMonthCells(year, month) {
   return cells;
 }
 
+function formatShortCrossMonthDate(ymd, viewYear) {
+  const s = String(ymd || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const dueYear = Number(s.slice(0, 4));
+  return dueYear === Number(viewYear) ? s.slice(5) : s.slice(2);
+}
+
+function formatTooltipRemaining(daysLeft) {
+  const dl = Number(daysLeft) || 0;
+  if (dl < 0) return `已逾期 ${Math.abs(dl)} 天`;
+  if (dl === 0) return '今日到期';
+  if (dl === 1) return '明日到期（剩 1 天）';
+  if (dl >= 60) {
+    const approxMonths = Math.round((dl / 30.4375) * 10) / 10;
+    return `还有 ${dl} 天（约 ${approxMonths} 个月）`;
+  }
+  return `还有 ${dl} 天`;
+}
+
 function renderChipHtml(ev, { showCalendarHint = false } = {}) {
   const classes = ['renewal-chip'];
   if (ev.isOverdue) classes.push('renewal-chip--overdue');
   else if (ev.isUrgent) classes.push('renewal-chip--urgent');
-  if (!ev.isPrimary) classes.push('renewal-chip--projected');
+  if (ev.isFutureAnchor) classes.push('renewal-chip--future');
+  else if (!ev.isPrimary) classes.push('renewal-chip--projected');
   if (ev.status === 'paused') classes.push('renewal-chip--paused');
 
   const color = safeHexColor(ev.calendarColor);
   const origPrice = formatMoney(ev.amount, ev.currency, { compact: true });
   const basePrice = formatMoney(ev.convertedAmount, ev.baseCurrency || state.fx.baseCurrency);
   const cycleText = formatCycle(ev.billingCycle, ev.customInterval);
+  const targetDueYmd = ev.isFutureAnchor && ev.nextRenewalDate ? ev.nextRenewalDate : ev.date;
 
   const tooltipLines = [
     `${ev.name}`,
     ev.calendarName ? `日历：${ev.calendarName}` : '',
     ev.provider ? `服务商：${ev.provider}${ev.region ? ` (${ev.region})` : ''}` : '',
-    `到期日：${ev.date}${ev.isPrimary ? '' : '（周期预计）'}`,
+    `下次续费：${targetDueYmd}${ev.isFutureAnchor ? '（跨月排期）' : ev.isPrimary ? '' : '（周期预计）'}`,
+    `距离续费：${formatTooltipRemaining(ev.daysLeft)}`,
     `费用：${formatMoney(ev.amount, ev.currency)} · ${cycleText}${ev.currency !== (ev.baseCurrency || state.fx.baseCurrency) ? ` (≈ ${basePrice})` : ''}`,
     ev.autoRenew ? '自动续费：已开启' : '自动续费：手动续费'
   ].filter(Boolean);
 
   const badges = [];
-  if (ev.isOverdue) {
-    const overdueDays = Math.abs(Number(ev.daysLeft) || 0);
-    badges.push(`<span class="chip-badge chip-badge--urgent">过期${overdueDays}天</span>`);
-  } else if (ev.isUrgent) {
-    const dl = Number(ev.daysLeft) || 0;
-    const label = dl === 0 ? '今日' : dl === 1 ? '明日' : `${dl}天内`;
-    badges.push(`<span class="chip-badge chip-badge--urgent">${label}</span>`);
-  }
-  if (!ev.isPrimary) {
-    badges.push('<span class="chip-badge chip-badge--projected">预计</span>');
-  }
+  const dl = Number(ev.daysLeft) || 0;
   if (ev.status === 'paused') {
     badges.push('<span class="chip-badge chip-badge--paused">暂停</span>');
+  } else if (ev.isOverdue) {
+    badges.push(`<span class="chip-badge chip-badge--urgent">过期${Math.abs(dl)}天</span>`);
+  } else if (ev.isUrgent) {
+    const label = dl === 0 ? '今日' : dl === 1 ? '明日' : `剩${dl}天`;
+    badges.push(`<span class="chip-badge chip-badge--urgent">${label}</span>`);
+  } else if (dl >= 0) {
+    const label = dl === 0 ? '今日' : dl === 1 ? '明日' : `剩${dl}天`;
+    badges.push(`<span class="chip-badge chip-badge--countdown">${label}</span>`);
   }
 
-  const subLeft = showCalendarHint
+  const baseSub = showCalendarHint
     ? (ev.calendarName || ev.provider || cycleText)
     : (ev.provider || cycleText);
+  const subLeft =
+    ev.isFutureAnchor && ev.nextRenewalDate
+      ? `${formatShortCrossMonthDate(ev.nextRenewalDate, state.year)} · ${baseSub}`
+      : baseSub;
 
   return `
     <button
@@ -172,10 +197,22 @@ export function renderCalendarTabs() {
     `
   ];
 
+  const readOnly = isReadOnlyMode();
   for (const cal of state.calendars) {
     const isActive = state.activeCalendarId === cal.id;
     const count = countByCal.get(cal.id) || 0;
     const color = safeHexColor(cal.color);
+    const editBtnHtml = readOnly
+      ? ''
+      : `
+        <button
+          type="button"
+          class="cal-tab-edit"
+          data-edit-calendar="${escapeHtml(cal.id)}"
+          title="编辑日历表「${escapeHtml(cal.name)}」"
+          aria-label="编辑日历表 ${escapeHtml(cal.name)}"
+        >✎</button>
+      `;
     parts.push(`
       <div
         class="cal-tab ${isActive ? 'cal-tab--active' : ''}"
@@ -189,13 +226,7 @@ export function renderCalendarTabs() {
         <span class="cal-tab-swatch" aria-hidden="true"></span>
         <span>${escapeHtml(cal.name)}</span>
         <span class="cal-tab-count">${count}</span>
-        <button
-          type="button"
-          class="cal-tab-edit"
-          data-edit-calendar="${escapeHtml(cal.id)}"
-          title="编辑日历表「${escapeHtml(cal.name)}」"
-          aria-label="编辑日历表 ${escapeHtml(cal.name)}"
-        >✎</button>
+        ${editBtnHtml}
       </div>
     `);
   }
@@ -267,6 +298,7 @@ export function renderCalendarGrid() {
   const cells = buildMonthCells(state.year, state.month);
   const baseCurrency = state.summary?.baseCurrency || state.fx.baseCurrency || 'CNY';
   const showCalendarHint = state.activeCalendarId === 'all';
+  const readOnly = isReadOnlyMode();
 
   const html = cells
     .map((cell) => {
@@ -279,10 +311,10 @@ export function renderCalendarGrid() {
       if (isToday) cellClasses.push('cal-cell--today');
       if (events.length > 0) cellClasses.push('cal-cell--has-events');
 
-      // Sum daily spend for active servers in base currency
+      // Sum daily payable spend for active servers actually due in this month
       let dailyTotal = 0;
       for (const ev of events) {
-        if (ev.status === 'active') {
+        if (ev.status === 'active' && !ev.isFutureAnchor) {
           dailyTotal += Number(ev.convertedAmount) || 0;
         }
       }
@@ -309,13 +341,17 @@ export function renderCalendarGrid() {
             </div>
             <div class="cal-day-meta">
               ${dailyTotal > 0 ? `<span class="cal-day-total" title="当日续费合计 (折算${escapeHtml(baseCurrency)})">${escapeHtml(formatMoney(dailyTotal, baseCurrency, { compact: true }))}</span>` : ''}
-              <button
+              ${
+                readOnly
+                  ? ''
+                  : `<button
                 type="button"
                 class="cal-cell-add"
                 data-add-date="${escapeHtml(cell.ymd)}"
                 title="在 ${escapeHtml(cell.ymd)} 添加服务器"
                 aria-label="在 ${escapeHtml(cell.ymd)} 添加服务器"
-              >+</button>
+              >+</button>`
+              }
             </div>
           </div>
           <div class="cal-cell-events">
@@ -345,7 +381,7 @@ export function renderMobileAgenda() {
   if (datesWithEvents.length === 0) {
     agendaEl.innerHTML = `
       <div class="agenda-empty">
-        本月暂无待续费服务器记录，点击顶部「+ 添加服务器」开始管理。
+        ${isReadOnlyMode() ? '本月暂无待续费服务器记录。' : '本月暂无待续费服务器记录，点击顶部「+ 添加服务器」开始管理。'}
       </div>
     `;
     return;
@@ -357,7 +393,9 @@ export function renderMobileAgenda() {
       const isToday = ymd === state.today;
       let dailyTotal = 0;
       for (const ev of events) {
-        if (ev.status === 'active') dailyTotal += Number(ev.convertedAmount) || 0;
+        if (ev.status === 'active' && !ev.isFutureAnchor) {
+          dailyTotal += Number(ev.convertedAmount) || 0;
+        }
       }
 
       return `
@@ -422,6 +460,7 @@ export function bindCalendarInteractions({
       const addBtn = e.target.closest('[data-add-date]');
       if (addBtn) {
         e.stopPropagation();
+        if (isReadOnlyMode()) return;
         onAddServerOnDate(addBtn.getAttribute('data-add-date'));
         return;
       }
@@ -441,6 +480,7 @@ export function bindCalendarInteractions({
     });
 
     canvasEl.addEventListener('dblclick', (e) => {
+      if (isReadOnlyMode()) return;
       if (e.target.closest('button')) return;
       const cell = e.target.closest('.cal-cell[data-date]');
       if (cell) {

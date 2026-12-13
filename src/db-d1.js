@@ -13,8 +13,10 @@ import {
   isUniqueConstraintError,
   maskBotToken,
   mergeFxPatch,
+  mergeSecurityPatch,
   normalizeApiBase,
   normalizeFxConfig,
+  normalizeSecurityConfig,
   normalizeServerInput,
 } from './db-schema.js';
 
@@ -110,6 +112,21 @@ export function createD1Db(d1, env = {}) {
     const current = await getFxConfig();
     const next = mergeFxPatch(current, patch);
     await setSetting('fx', next);
+    return next;
+  }
+
+  async function getSecurityConfig() {
+    const stored = await getSetting('security', null);
+    return normalizeSecurityConfig(stored);
+  }
+
+  async function saveSecurityConfig(patch = {}) {
+    const current = await getSecurityConfig();
+    const next = mergeSecurityPatch(current, {
+      ...patch,
+      updatedAt: patch.updatedAt !== undefined ? patch.updatedAt : nowIso(),
+    });
+    await setSetting('security', next);
     return next;
   }
 
@@ -860,6 +877,8 @@ export function createD1Db(d1, env = {}) {
     saveAppearanceConfig,
     getFxConfig,
     saveFxConfig,
+    getSecurityConfig,
+    saveSecurityConfig,
     hasSentNotification,
     insertNotificationLog,
     listNotificationLogs,

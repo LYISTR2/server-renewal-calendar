@@ -8,6 +8,7 @@ import {
   saveActiveCalendarId,
   hydrateFromBootstrap,
   hydrateFromCalendarView,
+  isReadOnlyMode,
   applyStylesToDom,
   showToast
 } from './state.js';
@@ -29,8 +30,6 @@ import {
   hasOpenOverlay
 } from './drawers.js';
 
-let authEnabled = false;
-
 function isTypingTarget(target) {
   if (!target) return false;
   const tag = (target.tagName || '').toLowerCase();
@@ -44,11 +43,51 @@ function isAuthOverlayVisible() {
   return Boolean(overlay && !overlay.hidden);
 }
 
-function updateLogoutButton() {
-  const logoutBtn = document.getElementById('btn-logout');
-  if (logoutBtn) {
-    logoutBtn.hidden = !authEnabled;
+function canDismissAuthOverlay() {
+  return (
+    !state.auth.setupRequired &&
+    !state.auth.authenticated &&
+    state.auth.accessMode === 'public_readonly'
+  );
+}
+
+function applyAuthStatus(status) {
+  if (!status || typeof status !== 'object') return;
+  state.auth = {
+    ...state.auth,
+    enabled: status.enabled !== undefined ? Boolean(status.enabled) : true,
+    setupRequired: Boolean(status.setupRequired),
+    authenticated: Boolean(status.authenticated),
+    accessMode: status.accessMode === 'public_readonly' ? 'public_readonly' : 'private',
+    passwordSource: status.passwordSource || state.auth.passwordSource || 'db'
+  };
+  syncAuthUi();
+}
+
+function syncAuthUi() {
+  const authed = Boolean(state.auth.authenticated);
+  const isVisitorReadOnly =
+    !authed && !state.auth.setupRequired && state.auth.accessMode === 'public_readonly';
+
+  document.body.classList.toggle('is-readonly', !authed);
+
+  for (const adminBtnId of [
+    'btn-add-server',
+    'btn-add-calendar',
+    'btn-open-telegram',
+    'btn-open-css',
+    'btn-open-security',
+    'btn-logout'
+  ]) {
+    const el = document.getElementById(adminBtnId);
+    if (el) el.hidden = !authed;
   }
+
+  const readonlyBadge = document.getElementById('readonly-badge');
+  if (readonlyBadge) readonlyBadge.hidden = !isVisitorReadOnly;
+
+  const adminLoginBtn = document.getElementById('btn-admin-login');
+  if (adminLoginBtn) adminLoginBtn.hidden = !isVisitorReadOnly;
 }
 
 function setAuthError(message) {
@@ -65,19 +104,91 @@ function setAuthError(message) {
 
 function showAuthOverlay(errorMessage = '') {
   closeAllOverlays();
+  const isSetup = Boolean(state.auth.setupRequired);
+  const isPublicReadOnly = state.auth.accessMode === 'public_readonly' && !isSetup;
+
   const overlay = document.getElementById('auth-overlay');
-  const input = document.getElementById('auth-password-input');
+  const eyebrow = document.getElementById('auth-overlay-eyebrow');
+  const closeBtn = document.getElementById('btn-auth-close');
+  const titleEl = document.getElementById('auth-overlay-title');
+  const subtitleEl = document.getElementById('auth-overlay-subtitle');
+  const pwLabel = document.getElementById('auth-password-label');
+  const pwInput = document.getElementById('auth-password-input');
+  const confirmWrap = document.getElementById('auth-confirm-wrap');
+  const confirmInput = document.getElementById('auth-password-confirm');
+  const modeWrap = document.getElementById('auth-mode-wrap');
+  const modeSelect = document.getElementById('auth-setup-mode');
+  const submitBtn = document.getElementById('btn-auth-submit');
+
   setAuthError(errorMessage);
-  if (input) input.value = '';
+  if (overlay) {
+    overlay.classList.toggle('auth-overlay--modal', isPublicReadOnly);
+  }
+  if (closeBtn) {
+    closeBtn.hidden = !isPublicReadOnly;
+  }
+
+  if (isSetup) {
+    if (eyebrow) eyebrow.textContent = 'INITIAL SECURITY SETUP';
+    if (titleEl) titleEl.textContent = '初始化管理员密码';
+    if (subtitleEl) {
+      subtitleEl.textContent =
+        '首次使用请设置管理员密码（PBKDF2-SHA256 加密存储），防止他人随意编辑日历。';
+    }
+    if (pwLabel) pwLabel.textContent = '管理员密码 (至少 6 位) *';
+    if (pwInput) {
+      pwInput.value = '';
+      pwInput.minLength = 6;
+      pwInput.autocomplete = 'new-password';
+      pwInput.placeholder = '请设置至少 6 位管理员密码';
+    }
+    if (confirmWrap) confirmWrap.hidden = false;
+    if (confirmInput) {
+      confirmInput.value = '';
+      confirmInput.required = true;
+    }
+    if (modeWrap) modeWrap.hidden = false;
+    if (modeSelect) modeSelect.value = state.auth.accessMode || 'private';
+    if (submitBtn) submitBtn.textContent = '完成设置并进入日历';
+  } else {
+    if (eyebrow) eyebrow.textContent = 'SERVER RENEWAL CALENDAR';
+    if (titleEl) {
+      titleEl.textContent = isPublicReadOnly ? '管理员登录' : '访问验证';
+    }
+    if (subtitleEl) {
+      subtitleEl.textContent = isPublicReadOnly
+        ? '输入管理员密码以解锁添加、编辑、提醒与安全管理权限。'
+        : '当前日历已启用全站私密锁屏，请输入管理员密码解锁。';
+    }
+    if (pwLabel) pwLabel.textContent = '管理员密码';
+    if (pwInput) {
+      pwInput.value = '';
+      pwInput.removeAttribute('minlength');
+      pwInput.autocomplete = 'current-password';
+      pwInput.placeholder = '请输入管理员密码';
+    }
+    if (confirmWrap) confirmWrap.hidden = true;
+    if (confirmInput) {
+      confirmInput.value = '';
+      confirmInput.required = false;
+    }
+    if (modeWrap) modeWrap.hidden = true;
+    if (submitBtn) {
+      submitBtn.textContent = isPublicReadOnly ? '登录管理模式' : '解锁日历';
+    }
+  }
+
   if (overlay) overlay.hidden = false;
-  window.setTimeout(() => input?.focus(), 30);
+  window.setTimeout(() => pwInput?.focus(), 30);
 }
 
 function hideAuthOverlay() {
   const overlay = document.getElementById('auth-overlay');
-  const input = document.getElementById('auth-password-input');
+  const pwInput = document.getElementById('auth-password-input');
+  const confirmInput = document.getElementById('auth-password-confirm');
   setAuthError('');
-  if (input) input.value = '';
+  if (pwInput) pwInput.value = '';
+  if (confirmInput) confirmInput.value = '';
   if (overlay) overlay.hidden = true;
 }
 
@@ -92,6 +203,7 @@ async function refreshAll({ useServerDefaultMonth = false } = {}) {
         };
     const data = await api.getBootstrap(query);
     hydrateFromBootstrap(data);
+    syncAuthUi();
     applyStylesToDom({ persistCache: true });
     renderCalendarAll();
 
@@ -101,8 +213,11 @@ async function refreshAll({ useServerDefaultMonth = false } = {}) {
     }
   } catch (err) {
     if (err.status === 401 || err.authRequired) {
-      authEnabled = true;
-      updateLogoutButton();
+      if (err.data?.setupRequired) {
+        state.auth.setupRequired = true;
+      }
+      state.auth.authenticated = false;
+      syncAuthUi();
       showAuthOverlay();
       return;
     }
@@ -127,8 +242,11 @@ async function refreshCalendarViewOnly() {
     }
   } catch (err) {
     if (err.status === 401 || err.authRequired) {
-      authEnabled = true;
-      updateLogoutButton();
+      if (err.data?.setupRequired) {
+        state.auth.setupRequired = true;
+      }
+      state.auth.authenticated = false;
+      syncAuthUi();
       showAuthOverlay();
       return;
     }
@@ -158,12 +276,11 @@ async function jumpToToday() {
 
 async function selectCalendar(calendarId) {
   saveActiveCalendarId(calendarId || 'all');
-  // Re-sync CSS studio if currently docked open
   const cssDrawer = document.getElementById('drawer-css');
   const cssOpen = cssDrawer && !cssDrawer.hidden;
 
   await refreshCalendarViewOnly();
-  if (cssOpen) {
+  if (cssOpen && !isReadOnlyMode()) {
     openCssDrawer({ initialScope: state.cssDraft.scope });
   }
 }
@@ -183,6 +300,10 @@ function bindTopControls() {
 
   document.getElementById('btn-open-analytics')?.addEventListener('click', () => {
     openAnalyticsDrawer();
+  });
+
+  document.getElementById('btn-open-security')?.addEventListener('click', () => {
+    openAnalyticsDrawer({ scrollToSecurity: true });
   });
 
   const kpiBar = document.getElementById('kpi-bar');
@@ -207,57 +328,138 @@ function bindTopControls() {
     }
   });
 
+  document.getElementById('btn-admin-login')?.addEventListener('click', () => {
+    showAuthOverlay();
+  });
+
   document.getElementById('btn-logout')?.addEventListener('click', async () => {
     try {
       await api.logout();
     } catch {
-      // Even if network fails, lock local view immediately
+      // Even if network fails, drop local admin session immediately
     }
-    showAuthOverlay();
+
+    try {
+      const freshStatus = await api.getAuthStatus();
+      applyAuthStatus(freshStatus);
+    } catch {
+      state.auth.authenticated = false;
+      syncAuthUi();
+    }
+
+    closeAllOverlays();
+
+    if (!state.auth.setupRequired && state.auth.accessMode === 'public_readonly') {
+      await refreshAll({ useServerDefaultMonth: false });
+      showToast('已退出管理员模式，当前为访客只读视图');
+    } else {
+      state.calendars = [];
+      state.servers = [];
+      state.eventsByDate = {};
+      renderCalendarAll();
+      showAuthOverlay();
+    }
   });
 }
 
 function bindAuthControls() {
   const form = document.getElementById('form-auth-login');
-  const input = document.getElementById('auth-password-input');
+  const pwInput = document.getElementById('auth-password-input');
+  const confirmInput = document.getElementById('auth-password-confirm');
+  const modeSelect = document.getElementById('auth-setup-mode');
   const submitBtn = document.getElementById('btn-auth-submit');
+  const closeBtn = document.getElementById('btn-auth-close');
+  const overlay = document.getElementById('auth-overlay');
+
+  closeBtn?.addEventListener('click', () => {
+    if (canDismissAuthOverlay()) {
+      hideAuthOverlay();
+    }
+  });
+
+  overlay?.addEventListener('click', (e) => {
+    if (e.target === overlay && canDismissAuthOverlay()) {
+      hideAuthOverlay();
+    }
+  });
 
   form?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const password = input?.value || '';
+    const password = pwInput?.value || '';
     setAuthError('');
+
+    if (state.auth.setupRequired) {
+      if (password.trim().length < 6) {
+        setAuthError('管理员密码长度至少需要 6 位');
+        pwInput?.focus();
+        return;
+      }
+      const confirmPw = confirmInput?.value || '';
+      if (password !== confirmPw) {
+        setAuthError('两次输入的管理员密码不一致，请核对');
+        confirmInput?.focus();
+        return;
+      }
+    }
+
     if (submitBtn) submitBtn.disabled = true;
 
     try {
-      await api.login(password);
-      authEnabled = true;
-      updateLogoutButton();
-      hideAuthOverlay();
-      await refreshAll({ useServerDefaultMonth: true });
-      showToast('验证通过，已解锁日历', 'success');
+      if (state.auth.setupRequired) {
+        const accessMode = modeSelect?.value || 'private';
+        const res = await api.setupAdmin({ password, accessMode });
+        applyAuthStatus(res);
+        hideAuthOverlay();
+        await refreshAll({ useServerDefaultMonth: true });
+        showToast('管理员密码初始化完成，已进入管理模式', 'success');
+      } else {
+        const res = await api.login(password);
+        applyAuthStatus(res);
+        hideAuthOverlay();
+        await refreshAll({ useServerDefaultMonth: false });
+        showToast('验证通过，已解锁管理员编辑权限', 'success');
+      }
     } catch (err) {
-      setAuthError(err.message || '密码错误，请重试');
-      if (input) {
-        input.focus();
-        input.select();
+      if (err.status === 409) {
+        state.auth.setupRequired = false;
+        showAuthOverlay('管理员密码已完成初始化，请直接输入密码登录');
+        return;
+      }
+      setAuthError(err.message || '验证失败，请重试');
+      if (pwInput) {
+        pwInput.focus();
+        pwInput.select();
       }
     } finally {
       if (submitBtn) submitBtn.disabled = false;
     }
   });
 
-  window.addEventListener('srcal:auth-required', () => {
-    authEnabled = true;
-    updateLogoutButton();
+  window.addEventListener('srcal:auth-required', (e) => {
+    if (e.detail?.setupRequired) {
+      state.auth.setupRequired = true;
+    }
+    state.auth.authenticated = false;
+    syncAuthUi();
     if (!isAuthOverlayVisible()) {
-      showAuthOverlay('访问会话已过期，请重新验证密码');
+      showAuthOverlay(
+        state.auth.accessMode === 'public_readonly'
+          ? '请登录管理员账号后再执行此操作'
+          : '访问会话已过期，请重新验证管理员密码'
+      );
     }
   });
 }
 
 function bindKeyboardShortcuts() {
   document.addEventListener('keydown', (e) => {
-    if (isAuthOverlayVisible()) return;
+    if (isAuthOverlayVisible()) {
+      if (e.key === 'Escape' && canDismissAuthOverlay()) {
+        e.preventDefault();
+        hideAuthOverlay();
+      }
+      return;
+    }
 
     if (e.key === 'Escape') {
       if (hasOpenOverlay()) {
@@ -270,7 +472,6 @@ function bindKeyboardShortcuts() {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (isTypingTarget(e.target)) return;
 
-    // Allow shortcuts when no blocking modal is open (non-blocking CSS studio is ok except arrows? better check modals)
     const blockingModalOpen = [
       'modal-server',
       'modal-calendar',
@@ -292,7 +493,7 @@ function bindKeyboardShortcuts() {
     } else if (e.key === 't' || e.key === 'T') {
       e.preventDefault();
       jumpToToday();
-    } else if (e.key === 'n' || e.key === 'N') {
+    } else if ((e.key === 'n' || e.key === 'N') && !isReadOnlyMode()) {
       e.preventDefault();
       openServerModal();
     }
@@ -314,25 +515,31 @@ async function boot() {
 
   initDrawers({
     onRefreshAll: refreshAll,
-    onSelectCalendar: selectCalendar
+    onSelectCalendar: selectCalendar,
+    onRequestAdminLogin: () => showAuthOverlay(),
+    onAuthStateChanged: () => syncAuthUi()
   });
 
   try {
     const authStatus = await api.getAuthStatus();
-    authEnabled = Boolean(authStatus?.enabled);
-    updateLogoutButton();
-    if (authEnabled && !authStatus?.authenticated) {
+    applyAuthStatus(authStatus);
+
+    if (state.auth.setupRequired) {
+      showAuthOverlay();
+      return;
+    }
+
+    if (!state.auth.authenticated && state.auth.accessMode !== 'public_readonly') {
       showAuthOverlay();
       return;
     }
   } catch (err) {
     if (err.status === 401 || err.authRequired) {
-      authEnabled = true;
-      updateLogoutButton();
+      state.auth.authenticated = false;
+      syncAuthUi();
       showAuthOverlay();
       return;
     }
-    // Gracefully fall through if auth status endpoint is unavailable
   }
 
   await refreshAll({ useServerDefaultMonth: true });

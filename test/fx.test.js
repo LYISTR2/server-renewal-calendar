@@ -259,13 +259,29 @@ describe('POST /api/settings/fx/refresh HTTP endpoint', () => {
 
     srv = await startTestServer(db, { fetchImpl: mockFetch });
 
-    const beforeBoot = await (await fetch(`${srv.baseUrl}/api/bootstrap?year=2026&month=12`)).json();
+    const setupRes = await fetch(`${srv.baseUrl}/api/auth/setup`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ password: 'fx-admin-password' }),
+    });
+    assert.equal(setupRes.status, 200);
+    const cookieList =
+      typeof setupRes.headers.getSetCookie === 'function'
+        ? setupRes.headers.getSetCookie()
+        : [setupRes.headers.get('set-cookie')].filter(Boolean);
+    const adminCookie = cookieList[0].split(';')[0];
+
+    const beforeBoot = await (
+      await fetch(`${srv.baseUrl}/api/bootstrap?year=2026&month=12`, {
+        headers: { cookie: adminCookie },
+      })
+    ).json();
     const beforeMonthly = beforeBoot.summary.monthlyAverage;
 
     // 1. Trigger manual refresh -> 200 OK
     const refreshRes = await fetch(`${srv.baseUrl}/api/settings/fx/refresh`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', cookie: adminCookie },
       body: '{}',
     });
     assert.equal(refreshRes.status, 200);
@@ -277,14 +293,18 @@ describe('POST /api/settings/fx/refresh HTTP endpoint', () => {
     assert.equal(refreshJson.fx.lastError, '');
 
     // Verify monthlyAverage recalculated with refreshed rates
-    const afterBoot = await (await fetch(`${srv.baseUrl}/api/bootstrap?year=2026&month=12`)).json();
+    const afterBoot = await (
+      await fetch(`${srv.baseUrl}/api/bootstrap?year=2026&month=12`, {
+        headers: { cookie: adminCookie },
+      })
+    ).json();
     assert.notEqual(afterBoot.summary.monthlyAverage, beforeMonthly);
 
     // 2. Trigger refresh when upstream fails -> 502 while preserving valid rates
     shouldFail = true;
     const failRes = await fetch(`${srv.baseUrl}/api/settings/fx/refresh`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', cookie: adminCookie },
       body: '{}',
     });
     assert.equal(failRes.status, 502);
@@ -298,7 +318,7 @@ describe('POST /api/settings/fx/refresh HTTP endpoint', () => {
     // 3. PUT /api/settings/fx accepts autoUpdate & updateIntervalHours
     const putFx = await fetch(`${srv.baseUrl}/api/settings/fx`, {
       method: 'PUT',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', cookie: adminCookie },
       body: JSON.stringify({
         baseCurrency: 'USD',
         autoUpdate: false,

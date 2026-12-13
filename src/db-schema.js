@@ -97,6 +97,107 @@ export const DEFAULT_APPEARANCE_CONFIG = Object.freeze({
   globalCss: '',
 });
 
+export const VALID_ACCESS_MODES = Object.freeze(['private', 'public_readonly']);
+
+export const DEFAULT_SECURITY_CONFIG = Object.freeze({
+  accessMode: 'private',
+  passwordHash: '',
+  passwordSalt: '',
+  iterations: 100000,
+  sessionVersion: 1,
+  updatedAt: '',
+});
+
+export function normalizeSecurityConfig(stored) {
+  const rawMode = typeof stored?.accessMode === 'string' ? stored.accessMode.trim() : '';
+  const accessMode = VALID_ACCESS_MODES.includes(rawMode)
+    ? rawMode
+    : DEFAULT_SECURITY_CONFIG.accessMode;
+  const passwordHash = typeof stored?.passwordHash === 'string' ? stored.passwordHash.trim() : '';
+  const passwordSalt = typeof stored?.passwordSalt === 'string' ? stored.passwordSalt.trim() : '';
+  const rawIter = Number(stored?.iterations);
+  const iterations =
+    Number.isInteger(rawIter) && rawIter >= 10000 && rawIter <= 100000
+      ? rawIter
+      : DEFAULT_SECURITY_CONFIG.iterations;
+  const rawVer = Number(stored?.sessionVersion);
+  const sessionVersion =
+    Number.isInteger(rawVer) && rawVer >= 1 ? rawVer : DEFAULT_SECURITY_CONFIG.sessionVersion;
+  const updatedAt = typeof stored?.updatedAt === 'string' ? stored.updatedAt : '';
+
+  return {
+    accessMode,
+    passwordHash,
+    passwordSalt,
+    iterations,
+    sessionVersion,
+    updatedAt,
+  };
+}
+
+export function mergeSecurityPatch(current, patch = {}) {
+  const base = normalizeSecurityConfig(current);
+  const next = { ...base };
+
+  if (patch.accessMode !== undefined) {
+    const mode = String(patch.accessMode || '').trim();
+    if (VALID_ACCESS_MODES.includes(mode)) {
+      next.accessMode = mode;
+    }
+  }
+  if (patch.passwordHash !== undefined) {
+    next.passwordHash = String(patch.passwordHash || '').trim();
+  }
+  if (patch.passwordSalt !== undefined) {
+    next.passwordSalt = String(patch.passwordSalt || '').trim();
+  }
+  if (patch.iterations !== undefined) {
+    const iter = Number(patch.iterations);
+    if (Number.isInteger(iter) && iter >= 10000 && iter <= 100000) {
+      next.iterations = iter;
+    }
+  }
+  if (patch.sessionVersion !== undefined) {
+    const ver = Number(patch.sessionVersion);
+    if (Number.isInteger(ver) && ver >= 1) {
+      next.sessionVersion = ver;
+    }
+  }
+  if (patch.updatedAt !== undefined) {
+    next.updatedAt = String(patch.updatedAt || '');
+  }
+
+  return next;
+}
+
+export function redactServerForPublic(server) {
+  if (!server || typeof server !== 'object') return server;
+  return {
+    ...server,
+    ip: '',
+    renewal_url: '',
+    notes: '',
+  };
+}
+
+export function redactTelegramForPublic(tg) {
+  return {
+    enabled: false,
+    hasBotToken: false,
+    botTokenMasked: '',
+    chatId: '',
+    apiBase: '',
+    remindDaysBefore:
+      tg?.remindDaysBefore !== undefined && Number.isFinite(Number(tg.remindDaysBefore))
+        ? Number(tg.remindDaysBefore)
+        : 2,
+    catchUpWindow: true,
+    dailyCheckTime: '09:00',
+    timezone: typeof tg?.timezone === 'string' && tg.timezone ? tg.timezone : 'Asia/Shanghai',
+    messageTemplate: '',
+  };
+}
+
 export const DEFAULT_TELEGRAM_CONFIG = Object.freeze({
   enabled: false,
   botToken: '',

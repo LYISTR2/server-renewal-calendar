@@ -500,13 +500,40 @@ export function buildEventsByDate({
   remindDaysBefore = 2,
 } = {}) {
   const effectiveToday = isValidYmd(todayYmd) ? todayYmd : getTodayInTimezone('Asia/Shanghai');
+  const todayParsed = parseYmd(effectiveToday);
+  const targetYear = Number.isFinite(Number(year)) ? Math.trunc(Number(year)) : todayParsed.year;
+  const targetMonth = Number.isFinite(Number(month)) ? Math.trunc(Number(month)) : todayParsed.month;
+  const isCurrentMonth =
+    targetYear === todayParsed.year && targetMonth === todayParsed.month;
   const baseCurrency = String(fxConfig?.baseCurrency || DEFAULT_FX_CONFIG.baseCurrency).toUpperCase();
   const calMap = new Map(calendars.map((c) => [c.id, c]));
   const eventsByDate = {};
 
   for (const srv of servers) {
-    if (!srv) continue;
-    const occs = projectRenewalsInMonth(srv, year, month);
+    if (!srv || !isValidYmd(srv.next_renewal_date)) continue;
+    const status = srv.status || 'active';
+    if (status === 'cancelled') continue;
+
+    let occs = projectRenewalsInMonth(srv, targetYear, targetMonth);
+
+    // When viewing the current month (当月), also display servers whose next renewal
+    // falls in another month on their corresponding day-of-month (clamped to month end),
+    // showing the exact remaining time to next_renewal_date so the current month is never blank.
+    if (occs.length === 0 && isCurrentMonth) {
+      const anchorParsed = parseYmd(srv.next_renewal_date);
+      const displayDay = Math.min(anchorParsed.day, daysInMonth(targetYear, targetMonth));
+      const displayDate = formatYmd(targetYear, targetMonth, displayDay);
+      occs = [
+        {
+          date: displayDate,
+          actualDueDate: srv.next_renewal_date,
+          isPrimary: false,
+          isFutureAnchor: true,
+          occurrenceIndex: -1,
+        },
+      ];
+    }
+
     if (occs.length === 0) continue;
 
     const cal = calMap.get(srv.calendar_id);
@@ -514,14 +541,17 @@ export function buildEventsByDate({
     const convertedAmount = roundMoney(convertCurrency(srv.amount, srv.currency, fxConfig));
 
     for (const occ of occs) {
-      const daysLeft = diffDays(effectiveToday, occ.date);
-      const status = srv.status || 'active';
-      const isOverdue = occ.isPrimary && status === 'active' && daysLeft < 0;
-      const isUrgent = occ.isPrimary && status === 'active' && daysLeft >= 0 && daysLeft <= effectiveLead;
+      const dueDateForCountdown = occ.actualDueDate || occ.date;
+      const daysLeft = diffDays(effectiveToday, dueDateForCountdown);
+      const isFutureAnchor = Boolean(occ.isFutureAnchor);
+      const countsForUrgency = occ.isPrimary || isFutureAnchor;
+      const isOverdue = countsForUrgency && status === 'active' && daysLeft < 0;
+      const isUrgent = countsForUrgency && status === 'active' && daysLeft >= 0 && daysLeft <= effectiveLead;
 
       const event = {
         date: occ.date,
         isPrimary: occ.isPrimary,
+        isFutureAnchor,
         occurrenceIndex: occ.occurrenceIndex,
         serverId: srv.id,
         calendarId: srv.calendar_id,
@@ -558,9 +588,10 @@ export function buildEventsByDate({
 
   for (const dateKey of Object.keys(eventsByDate)) {
     eventsByDate[dateKey].sort((a, b) => {
-      const prioA = a.isOverdue ? 0 : a.isUrgent ? 1 : a.isPrimary ? 2 : 3;
-      const prioB = b.isOverdue ? 0 : b.isUrgent ? 1 : b.isPrimary ? 2 : 3;
+      const prioA = a.isOverdue ? 0 : a.isUrgent ? 1 : a.isPrimary ? 2 : a.isFutureAnchor ? 4 : 3;
+      const prioB = b.isOverdue ? 0 : b.isUrgent ? 1 : b.isPrimary ? 2 : b.isFutureAnchor ? 4 : 3;
       if (prioA !== prioB) return prioA - prioB;
+      if (a.daysLeft !== b.daysLeft) return a.daysLeft - b.daysLeft;
       if (b.convertedAmount !== a.convertedAmount) return b.convertedAmount - a.convertedAmount;
       return a.name.localeCompare(b.name);
     });

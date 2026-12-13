@@ -46,7 +46,11 @@ async function request(url, { method = 'GET', body } = {}) {
     ) {
       window.dispatchEvent(
         new CustomEvent('srcal:auth-required', {
-          detail: { status: res.status, message }
+          detail: {
+            status: res.status,
+            message,
+            setupRequired: Boolean(data?.setupRequired)
+          }
         })
       );
     }
@@ -73,10 +77,24 @@ export const api = {
     return request('/api/auth/status');
   },
 
+  setupAdmin({ password, accessMode = 'private' }) {
+    return request('/api/auth/setup', {
+      method: 'POST',
+      body: { password, accessMode }
+    });
+  },
+
   login(password) {
     return request('/api/auth/login', {
       method: 'POST',
       body: { password }
+    });
+  },
+
+  updateAuthSettings(payload) {
+    return request('/api/auth/settings', {
+      method: 'PUT',
+      body: payload
     });
   },
 

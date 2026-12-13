@@ -16,9 +16,11 @@
 2. **自动创建并初始化 D1 数据库**：`wrangler.jsonc` 故意省略 `database_id`，点击 Deploy 按钮时 Cloudflare 会自动创建 `server-renewal-calendar-db` 并运行 `migrations/0001_init.sql`（Worker 启动时还具备幂等 `ensureInitialized()` 兜底初始化，绝不因建表遗漏报错）。
 3. **托管前端静态资源与 API**：自动部署 `./public` 下的瑞士极简日历前端，并将 `/api/*` 路由至 Worker。
 4. **自动开启 15 分钟定时检查（Cron Triggers）**：按 `*/15 * * * *` 自动唤醒 Worker 检查到期服务器并每 24 小时自动同步免费实时汇率，严格遵循你在网页中设置的**每日检查时间与时区**，提前 2 天通过 Telegram Bot 发送提醒，并借助 D1 唯一索引防重复。
-5. **可选访问密码 / 隐私保护**：
-   - **内置密码锁（推荐轻量方案）**：在 Cloudflare Dashboard → Worker → **Settings → Variables and Secrets** 中新增 Secret `APP_PASSWORD`，页面将自动开启瑞士极简访问验证锁屏（基于 Web Crypto HMAC-SHA256 `HttpOnly` Cookie；不设置则免密直入）。
-   - **企业级零信任（Cloudflare Access）**：也可在 Cloudflare Zero Trust 中为绑定域名配置 Access 策略，使用邮箱验证码或 GitHub SSO 保护，无需设置 `APP_PASSWORD`。
+5. **管理员密码与双访问模式保护（开箱防篡改）**：
+   - **网页端首次访问强制设密（免配环境变量）**：首次打开部署好的网页时，系统会强制要求初始化管理员密码（基于 Web Crypto PBKDF2-SHA256 10 万次迭代加盐哈希存储于 D1 / SQLite，并签发 `HttpOnly` HMAC 会话 Cookie）。
+   - **双模式随时切换**：登录后可在顶部 **「安全」** 面板一键切换 **「全站私密锁屏」**（未验证密码禁止查看任何内容）或 **「访客只读浏览 · 管理员登录可编辑」**（访客可看排期与消费统计，后端自动脱敏 IP、备注、续费链接与 TG 配置，拦截一切未授权增删改），并支持网页在线改密。
+   - **环境变量密码覆盖（可选）**：若在 Cloudflare Secret 或 `.env` 中配置了 `APP_PASSWORD`，则优先以 `APP_PASSWORD` 作为主管理员密码（也适合忘记网页密码时应急重置）。
+   - **企业级零信任（Cloudflare Access）**：也可在 Cloudflare Zero Trust 中为绑定域名叠加 Access 策略保护。
 
 ---
 

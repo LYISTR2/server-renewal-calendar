@@ -21,11 +21,24 @@ function startTestServer(db, options = {}) {
   });
 }
 
-async function reqJson(baseUrl, method, path, body) {
+let defaultAuthCookie = '';
+
+function extractSetCookiePair(res) {
+  const list =
+    typeof res.headers.getSetCookie === 'function'
+      ? res.headers.getSetCookie()
+      : [res.headers.get('set-cookie')].filter(Boolean);
+  return list.length > 0 ? list[0].split(';')[0] : '';
+}
+
+async function reqJson(baseUrl, method, path, body, { cookie = defaultAuthCookie } = {}) {
   const init = {
     method,
     headers: {},
   };
+  if (cookie) {
+    init.headers.cookie = cookie;
+  }
   if (body !== undefined) {
     init.headers['content-type'] = 'application/json';
     init.body = typeof body === 'string' ? body : JSON.stringify(body);
@@ -72,12 +85,21 @@ describe('API & SQLite integration tests', () => {
   let srv;
 
   beforeEach(async () => {
+    defaultAuthCookie = '';
     db = createDb(':memory:');
     db.seedIfEmpty('2026-03-10');
     srv = await startTestServer(db);
+    const setupRes = await fetch(`${srv.baseUrl}/api/auth/setup`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ password: 'admin-init-password', accessMode: 'private' }),
+    });
+    assert.equal(setupRes.status, 200);
+    defaultAuthCookie = extractSetCookiePair(setupRes);
   });
 
   afterEach(async () => {
+    defaultAuthCookie = '';
     await srv.close();
     db.close();
   });
@@ -562,7 +584,13 @@ describe('API & SQLite integration tests', () => {
     assert.equal(logsRes.json.logs[0].status, 'test');
 
     // Cron endpoint rejects missing/wrong secret (401)
-    const noAuth = await reqJson(srv.baseUrl, 'POST', '/api/cron/check-reminders', { dryRun: true });
+    const noAuth = await reqJson(
+      srv.baseUrl,
+      'POST',
+      '/api/cron/check-reminders',
+      { dryRun: true },
+      { cookie: '' },
+    );
     assert.equal(noAuth.status, 401);
 
     const wrongAuth = await fetch(`${srv.baseUrl}/api/cron/check-reminders`, {
@@ -593,18 +621,25 @@ describe('API & SQLite integration tests', () => {
 
   it('enforces APP_PASSWORD auth flow on Node HTTP adapter with HttpOnly Set-Cookie passthrough', async () => {
     await srv.close();
+    defaultAuthCookie = '';
     srv = await startTestServer(db, {
       appPassword: 'node-swiss-password',
       cronSecret: '',
     });
 
-    // Health stays open; auth status reports enabled=true, authenticated=false
+    // Health stays open; auth status reports enabled=true, authenticated=false, passwordSource=env
     const health = await reqJson(srv.baseUrl, 'GET', '/api/health');
     assert.equal(health.status, 200);
 
     const statusUnauth = await reqJson(srv.baseUrl, 'GET', '/api/auth/status');
     assert.equal(statusUnauth.status, 200);
-    assert.deepEqual(statusUnauth.json, { enabled: true, authenticated: false });
+    assert.deepEqual(statusUnauth.json, {
+      enabled: true,
+      setupRequired: false,
+      authenticated: false,
+      accessMode: 'private',
+      passwordSource: 'env',
+    });
 
     // Protected endpoints return 401 authRequired (including cron endpoint when CRON_SECRET is unset)
     const bootUnauth = await reqJson(srv.baseUrl, 'GET', '/api/bootstrap');
@@ -663,5 +698,163 @@ describe('API & SQLite integration tests', () => {
       headers: { cookie: clearedCookies[0].split(';')[0] },
     });
     assert.equal(afterLogout.status, 401);
+  });
+
+  it('enforces first-run password setup, public_readonly visitor redaction, and password change session rotation', async () => {
+    await srv.close();
+    db.close();
+    defaultAuthCookie = '';
+
+    db = createDb(':memory:');
+    db.seedIfEmpty('2026-03-10');
+    db.saveTelegramConfig({
+      enabled: true,
+      botToken: '888888:SECRET_TG_TOKEN_XYZ',
+      chatId: '-100777666',
+    });
+    srv = await startTestServer(db, { appPassword: '' });
+
+    // 1. Fresh instance requires initial admin password setup & blocks all data/write endpoints
+    const initStatus = await reqJson(srv.baseUrl, 'GET', '/api/auth/status');
+    assert.deepEqual(initStatus.json, {
+      enabled: true,
+      setupRequired: true,
+      authenticated: false,
+      accessMode: 'private',
+      passwordSource: 'none',
+    });
+
+    const blockedBoot = await reqJson(srv.baseUrl, 'GET', '/api/bootstrap');
+    assert.equal(blockedBoot.status, 401);
+    assert.equal(blockedBoot.json.setupRequired, true);
+
+    const blockedWrite = await reqJson(srv.baseUrl, 'POST', '/api/calendars', {
+      name: 'Unauthorized Cal',
+    });
+    assert.equal(blockedWrite.status, 401);
+
+    // Short password (< 6 chars) rejected
+    const shortSetup = await reqJson(srv.baseUrl, 'POST', '/api/auth/setup', {
+      password: '123',
+    });
+    assert.equal(shortSetup.status, 400);
+
+    // 2. Complete initial setup with private mode
+    const setupRes = await fetch(`${srv.baseUrl}/api/auth/setup`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ password: 'first-admin-password', accessMode: 'private' }),
+    });
+    assert.equal(setupRes.status, 200);
+    const adminCookie1 = extractSetCookiePair(setupRes);
+    assert.ok(adminCookie1.startsWith('srcal_session='));
+
+    // Second setup attempt must be rejected with 409 Conflict
+    const dupSetup = await reqJson(srv.baseUrl, 'POST', '/api/auth/setup', {
+      password: 'hijack-password',
+    });
+    assert.equal(dupSetup.status, 409);
+
+    // 3. Switch to public_readonly mode as admin
+    const switchMode = await reqJson(
+      srv.baseUrl,
+      'PUT',
+      '/api/auth/settings',
+      { accessMode: 'public_readonly' },
+      { cookie: adminCookie1 },
+    );
+    assert.equal(switchMode.status, 200);
+    assert.equal(switchMode.json.accessMode, 'public_readonly');
+
+    // Unauthenticated visitor CAN view bootstrap & calendar-view, with private fields redacted!
+    const visitorBoot = await reqJson(
+      srv.baseUrl,
+      'GET',
+      '/api/bootstrap?year=2026&month=3',
+      undefined,
+      { cookie: '' },
+    );
+    assert.equal(visitorBoot.status, 200);
+    assert.equal(visitorBoot.json.readOnly, true);
+    assert.ok(visitorBoot.json.servers.length >= 6);
+    for (const s of visitorBoot.json.servers) {
+      assert.equal(s.ip, '', 'visitor must not see server IP');
+      assert.equal(s.renewal_url, '', 'visitor must not see renewal_url');
+      assert.equal(s.notes, '', 'visitor must not see private notes');
+    }
+    assert.equal(visitorBoot.json.telegram.chatId, '', 'visitor must not see TG chatId');
+    assert.equal(visitorBoot.json.telegram.botTokenMasked, '', 'visitor must not see masked token');
+    assert.equal(visitorBoot.json.telegram.hasBotToken, false);
+
+    // Visitor cannot probe hidden IPs via /api/servers?search=
+    const ipProbe = await reqJson(
+      srv.baseUrl,
+      'GET',
+      '/api/servers?search=45.76.192.14',
+      undefined,
+      { cookie: '' },
+    );
+    assert.equal(ipProbe.status, 200);
+    assert.equal(ipProbe.json.servers.length, 0, 'search must not leak redacted IP addresses');
+
+    // Visitor CANNOT mutate anything or access admin-only GET endpoints
+    for (const [m, p, payload] of [
+      ['POST', '/api/calendars', { name: 'Hack' }],
+      ['POST', '/api/servers', { calendar_id: 'cal_prod', name: 'Hack', amount: 1, next_renewal_date: '2026-03-20' }],
+      ['POST', '/api/servers/srv_tokyo_db/renew', {}],
+      ['PUT', '/api/settings/appearance', { preset: 'noir-mono', globalCss: '' }],
+      ['PUT', '/api/settings/fx', { baseCurrency: 'USD' }],
+      ['POST', '/api/data/clear', {}],
+      ['GET', '/api/export', undefined],
+      ['GET', '/api/settings/telegram', undefined],
+      ['GET', '/api/reminders/logs', undefined],
+    ]) {
+      const blocked = await reqJson(srv.baseUrl, m, p, payload, { cookie: '' });
+      assert.equal(blocked.status, 401, `expected 401 for visitor ${m} ${p}, got ${blocked.status}`);
+    }
+
+    // 4. Admin password change rotates sessionVersion and invalidates old session cookie
+    const badPwChange = await reqJson(
+      srv.baseUrl,
+      'PUT',
+      '/api/auth/settings',
+      { currentPassword: 'wrong', newPassword: 'second-admin-password' },
+      { cookie: adminCookie1 },
+    );
+    assert.equal(badPwChange.status, 401);
+
+    const pwChangeRes = await fetch(`${srv.baseUrl}/api/auth/settings`, {
+      method: 'PUT',
+      headers: {
+        'content-type': 'application/json',
+        cookie: adminCookie1,
+      },
+      body: JSON.stringify({
+        currentPassword: 'first-admin-password',
+        newPassword: 'second-admin-password',
+        accessMode: 'private',
+      }),
+    });
+    assert.equal(pwChangeRes.status, 200);
+    const adminCookie2 = extractSetCookiePair(pwChangeRes);
+    assert.ok(adminCookie2 && adminCookie2 !== adminCookie1);
+
+    // Old cookie is immediately rejected in private mode
+    const oldCookieRes = await reqJson(
+      srv.baseUrl,
+      'GET',
+      '/api/bootstrap',
+      undefined,
+      { cookie: adminCookie1 },
+    );
+    assert.equal(oldCookieRes.status, 401);
+
+    // New cookie succeeds & export never leaks security passwordHash
+    const exported = await reqJson(srv.baseUrl, 'GET', '/api/export', undefined, {
+      cookie: adminCookie2,
+    });
+    assert.equal(exported.status, 200);
+    assert.equal(exported.json.settings?.security, undefined);
+    assert.ok(!JSON.stringify(exported.json).includes('passwordHash'));
   });
 });
