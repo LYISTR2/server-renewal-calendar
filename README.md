@@ -4,6 +4,35 @@
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/LYISTR2/server-renewal-calendar)
 
+<p align="center">
+  <img src="docs/screenshots/calendar-main.png" alt="服务器续费日历主界面（白色瑞士国际主义风格）" width="100%" />
+</p>
+
+---
+
+## 界面预览
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/analytics-drawer.png" alt="消费统计、多币种汇率与未来 12 个月现金流预测" width="100%" />
+      <br />
+      <sub><strong>消费统计与 12 个月现金流预测</strong> · 多日历拆解与实时汇率</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/telegram-drawer.png" alt="Telegram 到期提醒配置与到期名单演练预览" width="100%" />
+      <br />
+      <sub><strong>Telegram 自动提醒</strong> · 提前天数、反代与到期名单预览</sub>
+    </td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/screenshots/css-studio-noir.png" alt="实时自定义 CSS 样式工坊（内置暗夜极简终端实时预览）" width="100%" />
+  <br />
+  <sub><strong>实时自定义 CSS 样式工坊</strong> · 内置 4 套预设（图示「暗夜极简终端」），支持实时预览与 AI 提示词生成</sub>
+</p>
+
 ---
 
 ## 核心特性
@@ -21,7 +50,7 @@
 
 ### 1. Cloudflare Workers 一键部署（推荐 · 免费版可用）
 
-点击上方 **Deploy to Cloudflare** 按钮即可自动完成全套配置：
+点击顶部 **Deploy to Cloudflare** 按钮即可自动完成全套配置：
 
 - 自动创建 D1 数据库 `server-renewal-calendar-db` 并初始化表结构；
 - 自动托管前端静态资源与 `/api/*` 边缘接口；
@@ -32,12 +61,12 @@
 <summary>使用 Wrangler CLI 或 GitHub Actions 部署</summary>
 
 ```bash
-npm install                       # 仅 Wrangler CLI 需要
-cp .dev.vars.example .dev.vars    # 可选：本地测试变量
-npm run cf:migrate:local          # 本地初始化 D1
-npm run cf:dev                    # 本地模拟 Workers + D1
+npm install                            # 仅 Wrangler CLI 需要
+cp .dev.vars.example .dev.vars         # 可选：本地测试变量
+npm run cf:migrate:local               # 本地初始化 D1
+npm run cf:dev                         # 本地模拟 Workers + D1
 
-npm run deploy                    # 迁移并部署到线上
+npm run deploy                         # 迁移并部署到线上
 npx wrangler secret put APP_PASSWORD   # 可选：覆盖管理员密码
 npx wrangler secret put CRON_SECRET    # 可选：保护 HTTP Cron 接口
 ```
