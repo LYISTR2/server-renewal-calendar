@@ -300,6 +300,7 @@ describe('Cloudflare Workers configuration & bundle portability', () => {
       'src/fx.js',
       'src/telegram.js',
       'src/renewal-math.js',
+      'public/js/renewal-math.js',
       'src/db-schema.js',
     ];
 
@@ -957,5 +958,160 @@ describe('Cloudflare Worker fetch() & scheduled() integration', () => {
     } finally {
       globalThis.fetch = baseMockFetch;
     }
+  });
+
+  it('executes exactly 1 D1 round trip on GET / and GET /api/bootstrap and injects safe bootstrap into real index.html', async () => {
+    const db = createD1Db(d1, {});
+    await db.ensureInitialized();
+
+    const cal = await db.createCalendar({ name: 'Fast Edge', color: '#0047AB' });
+    await db.createServer({
+      calendar_id: cal.id,
+      name: 'Edge-Instant-01',
+      ip: '198.51.100.7',
+      notes: 'private-note-secret',
+      amount: 12,
+      currency: 'USD',
+      billing_cycle: 'monthly',
+      next_renewal_date: '2026-12-30',
+    });
+
+    const realIndexHtml = fs.readFileSync(path.join(ROOT_DIR, 'public', 'index.html'), 'utf8');
+    const realHtmlAssets = {
+      async fetch() {
+        return new Response(realIndexHtml, {
+          status: 200,
+          headers: { 'content-type': 'text/html; charset=utf-8' },
+        });
+      },
+    };
+
+    // Instrument D1 calls on a brand-new binding wrapper (simulates cold start / per-request env.DB)
+    let standaloneCalls = 0;
+    let batchCalls = 0;
+    let ddlCalls = 0;
+    function makeCountingD1() {
+      return {
+        prepare(sql) {
+          const base = d1.prepare(sql);
+          const wrapStmt = (s) => ({
+            _inner: s,
+            _sql: s._sql,
+            _params: s._params,
+            bind(...vals) {
+              return wrapStmt(s.bind(...vals));
+            },
+            async all() {
+              standaloneCalls += 1;
+              if (/^\s*CREATE\b/i.test(s._sql)) ddlCalls += 1;
+              return s.all();
+            },
+            async first(col) {
+              standaloneCalls += 1;
+              if (/^\s*CREATE\b/i.test(s._sql)) ddlCalls += 1;
+              return s.first(col);
+            },
+            async run() {
+              standaloneCalls += 1;
+              if (/^\s*CREATE\b/i.test(s._sql)) ddlCalls += 1;
+              return s.run();
+            },
+            async raw() {
+              standaloneCalls += 1;
+              return s.raw();
+            },
+          });
+          return wrapStmt(base);
+        },
+        async batch(stmts) {
+          batchCalls += 1;
+          for (const s of stmts) {
+            if (/^\s*CREATE\b/i.test(s._sql)) ddlCalls += 1;
+          }
+          return d1.batch(stmts.map((s) => s._inner || s));
+        },
+      };
+    }
+
+    // Complete setup in public_readonly mode and grab admin cookie
+    const setupRes = await worker.fetch(
+      new Request('https://cal.example.com/api/auth/setup', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ password: 'fast-worker-password', accessMode: 'public_readonly' }),
+      }),
+      { DB: d1, ASSETS: realHtmlAssets },
+      ctx,
+    );
+    assert.equal(setupRes.status, 200);
+    const adminCookie = extractCookiePair(setupRes);
+    // Mark FX fresh so waitUntil doesn't add background D1 writes during count
+    await db.saveFxConfig({ lastUpdatedAt: new Date().toISOString() });
+
+    // 1. Cold-wrapper GET /api/bootstrap must take EXACTLY 1 D1 batch call, 0 standalone, 0 DDL
+    standaloneCalls = 0;
+    batchCalls = 0;
+    ddlCalls = 0;
+    const bootRes = await worker.fetch(
+      new Request('https://cal.example.com/api/bootstrap?year=2026&month=12', {
+        headers: { cookie: adminCookie.pair },
+      }),
+      { DB: makeCountingD1(), ASSETS: realHtmlAssets },
+      ctx,
+    );
+    assert.equal(bootRes.status, 200);
+    const bootJson = await bootRes.json();
+    assert.equal(bootJson.auth.authenticated, true);
+    assert.equal(batchCalls, 1, 'GET /api/bootstrap must execute exactly 1 D1 batch round trip');
+    assert.equal(standaloneCalls, 0, 'GET /api/bootstrap must execute 0 standalone D1 queries');
+    assert.equal(ddlCalls, 0, 'GET /api/bootstrap must execute 0 DDL statements');
+
+    // 2. Cold-wrapper GET / (authenticated) injects full data in EXACTLY 1 D1 batch call
+    standaloneCalls = 0;
+    batchCalls = 0;
+    ddlCalls = 0;
+    const authedHtmlRes = await worker.fetch(
+      new Request('https://cal.example.com/', {
+        headers: { cookie: adminCookie.pair },
+      }),
+      { DB: makeCountingD1(), ASSETS: realHtmlAssets },
+      ctx,
+    );
+    assert.equal(authedHtmlRes.status, 200);
+    assert.match(String(authedHtmlRes.headers.get('cache-control') || ''), /private,\s*no-store/i);
+    assert.equal(batchCalls, 1, 'GET / must execute exactly 1 D1 batch round trip');
+    assert.equal(standaloneCalls, 0, 'GET / must execute 0 standalone D1 queries');
+    assert.equal(ddlCalls, 0, 'GET / must execute 0 DDL statements');
+    const authedHtml = await authedHtmlRes.text();
+    const authedMatch = /<script id="__srcal_bootstrap__" type="application\/json">([\s\S]*?)<\/script>/.exec(
+      authedHtml,
+    );
+    assert.ok(authedMatch, 'GET / must inject __srcal_bootstrap__ JSON');
+    const authedEnvelope = JSON.parse(authedMatch[1]);
+    assert.equal(authedEnvelope.ok, true);
+    assert.equal(authedEnvelope.data.servers[0].ip, '198.51.100.7');
+
+    // 3. Unauthenticated visitor GET / in public_readonly redacts sensitive fields in 1 D1 batch call
+    standaloneCalls = 0;
+    batchCalls = 0;
+    ddlCalls = 0;
+    const publicHtmlRes = await worker.fetch(
+      new Request('https://cal.example.com/'),
+      { DB: makeCountingD1(), ASSETS: realHtmlAssets },
+      ctx,
+    );
+    assert.equal(publicHtmlRes.status, 200);
+    assert.equal(batchCalls, 1);
+    assert.equal(standaloneCalls, 0);
+    const publicHtml = await publicHtmlRes.text();
+    assert.ok(!publicHtml.includes('198.51.100.7'), 'public HTML must never expose private IP');
+    assert.ok(!publicHtml.includes('private-note-secret'), 'public HTML must never expose private notes');
+    const publicMatch = /<script id="__srcal_bootstrap__" type="application\/json">([\s\S]*?)<\/script>/.exec(
+      publicHtml,
+    );
+    assert.ok(publicMatch);
+    const publicEnvelope = JSON.parse(publicMatch[1]);
+    assert.equal(publicEnvelope.data.readOnly, true);
+    assert.equal(publicEnvelope.data.servers[0].name, 'Edge-Instant-01');
   });
 });

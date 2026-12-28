@@ -79,8 +79,16 @@ export function createD1Db(d1, env = {}) {
     return value;
   }
 
-  async function getAppearanceConfig() {
-    const stored = await getSetting('appearance', null);
+  function parseSettingValue(rawVal, fallback = null) {
+    if (rawVal === undefined || rawVal === null) return fallback;
+    try {
+      return JSON.parse(rawVal);
+    } catch {
+      return rawVal;
+    }
+  }
+
+  function formatAppearanceConfig(stored) {
     return {
       preset:
         typeof stored?.preset === 'string' && stored.preset
@@ -91,6 +99,73 @@ export function createD1Db(d1, env = {}) {
           ? stored.globalCss
           : DEFAULT_APPEARANCE_CONFIG.globalCss,
     };
+  }
+
+  function normalizeStoredTelegram(storedRaw) {
+    const stored = storedRaw && typeof storedRaw === 'object' ? storedRaw : {};
+    return {
+      enabled: Boolean(stored.enabled ?? DEFAULT_TELEGRAM_CONFIG.enabled),
+      botToken:
+        typeof stored.botToken === 'string' ? stored.botToken : DEFAULT_TELEGRAM_CONFIG.botToken,
+      chatId: typeof stored.chatId === 'string' ? stored.chatId : DEFAULT_TELEGRAM_CONFIG.chatId,
+      apiBase: typeof stored.apiBase === 'string' ? stored.apiBase : '',
+      remindDaysBefore:
+        stored.remindDaysBefore !== undefined && Number.isFinite(Number(stored.remindDaysBefore))
+          ? Math.max(0, Math.trunc(Number(stored.remindDaysBefore)))
+          : DEFAULT_TELEGRAM_CONFIG.remindDaysBefore,
+      catchUpWindow:
+        stored.catchUpWindow !== undefined
+          ? Boolean(stored.catchUpWindow)
+          : DEFAULT_TELEGRAM_CONFIG.catchUpWindow,
+      dailyCheckTime:
+        typeof stored.dailyCheckTime === 'string' && stored.dailyCheckTime.trim()
+          ? stored.dailyCheckTime.trim()
+          : DEFAULT_TELEGRAM_CONFIG.dailyCheckTime,
+      timezone:
+        typeof stored.timezone === 'string' && stored.timezone.trim()
+          ? stored.timezone.trim()
+          : DEFAULT_TELEGRAM_CONFIG.timezone,
+      messageTemplate: typeof stored.messageTemplate === 'string' ? stored.messageTemplate : '',
+    };
+  }
+
+  function formatTelegramConfig(storedRaw, includeSecret = false) {
+    const stored = normalizeStoredTelegram(storedRaw);
+    const envToken = typeof env?.TG_BOT_TOKEN === 'string' ? env.TG_BOT_TOKEN.trim() : '';
+    const envChatId = typeof env?.TG_CHAT_ID === 'string' ? env.TG_CHAT_ID.trim() : '';
+    const envApiBase = typeof env?.TG_API_BASE === 'string' ? env.TG_API_BASE.trim() : '';
+
+    const effectiveToken = stored.botToken || envToken;
+    const effectiveChatId = stored.chatId || envChatId;
+    const effectiveApiBase = normalizeApiBase(
+      stored.apiBase || envApiBase || DEFAULT_TELEGRAM_CONFIG.apiBase
+    );
+
+    const publicView = {
+      enabled: stored.enabled,
+      hasBotToken: Boolean(effectiveToken),
+      botTokenMasked: maskBotToken(effectiveToken),
+      chatId: effectiveChatId,
+      apiBase: effectiveApiBase,
+      remindDaysBefore: stored.remindDaysBefore,
+      catchUpWindow: stored.catchUpWindow,
+      dailyCheckTime: stored.dailyCheckTime,
+      timezone: stored.timezone,
+      messageTemplate: stored.messageTemplate,
+    };
+
+    if (includeSecret) {
+      return {
+        ...publicView,
+        botToken: effectiveToken,
+      };
+    }
+    return publicView;
+  }
+
+  async function getAppearanceConfig() {
+    const stored = await getSetting('appearance', null);
+    return formatAppearanceConfig(stored);
   }
 
   async function saveAppearanceConfig(patch = {}) {
@@ -131,65 +206,13 @@ export function createD1Db(d1, env = {}) {
   }
 
   async function readStoredTelegramConfig() {
-    const stored = (await getSetting('telegram', null)) || {};
-    return {
-      enabled: Boolean(stored.enabled ?? DEFAULT_TELEGRAM_CONFIG.enabled),
-      botToken:
-        typeof stored.botToken === 'string' ? stored.botToken : DEFAULT_TELEGRAM_CONFIG.botToken,
-      chatId: typeof stored.chatId === 'string' ? stored.chatId : DEFAULT_TELEGRAM_CONFIG.chatId,
-      apiBase: typeof stored.apiBase === 'string' ? stored.apiBase : '',
-      remindDaysBefore:
-        stored.remindDaysBefore !== undefined && Number.isFinite(Number(stored.remindDaysBefore))
-          ? Math.max(0, Math.trunc(Number(stored.remindDaysBefore)))
-          : DEFAULT_TELEGRAM_CONFIG.remindDaysBefore,
-      catchUpWindow:
-        stored.catchUpWindow !== undefined
-          ? Boolean(stored.catchUpWindow)
-          : DEFAULT_TELEGRAM_CONFIG.catchUpWindow,
-      dailyCheckTime:
-        typeof stored.dailyCheckTime === 'string' && stored.dailyCheckTime.trim()
-          ? stored.dailyCheckTime.trim()
-          : DEFAULT_TELEGRAM_CONFIG.dailyCheckTime,
-      timezone:
-        typeof stored.timezone === 'string' && stored.timezone.trim()
-          ? stored.timezone.trim()
-          : DEFAULT_TELEGRAM_CONFIG.timezone,
-      messageTemplate: typeof stored.messageTemplate === 'string' ? stored.messageTemplate : '',
-    };
+    const stored = await getSetting('telegram', null);
+    return normalizeStoredTelegram(stored);
   }
 
   async function getTelegramConfig(includeSecret = false) {
-    const stored = await readStoredTelegramConfig();
-    const envToken = typeof env?.TG_BOT_TOKEN === 'string' ? env.TG_BOT_TOKEN.trim() : '';
-    const envChatId = typeof env?.TG_CHAT_ID === 'string' ? env.TG_CHAT_ID.trim() : '';
-    const envApiBase = typeof env?.TG_API_BASE === 'string' ? env.TG_API_BASE.trim() : '';
-
-    const effectiveToken = stored.botToken || envToken;
-    const effectiveChatId = stored.chatId || envChatId;
-    const effectiveApiBase = normalizeApiBase(
-      stored.apiBase || envApiBase || DEFAULT_TELEGRAM_CONFIG.apiBase
-    );
-
-    const publicView = {
-      enabled: stored.enabled,
-      hasBotToken: Boolean(effectiveToken),
-      botTokenMasked: maskBotToken(effectiveToken),
-      chatId: effectiveChatId,
-      apiBase: effectiveApiBase,
-      remindDaysBefore: stored.remindDaysBefore,
-      catchUpWindow: stored.catchUpWindow,
-      dailyCheckTime: stored.dailyCheckTime,
-      timezone: stored.timezone,
-      messageTemplate: stored.messageTemplate,
-    };
-
-    if (includeSecret) {
-      return {
-        ...publicView,
-        botToken: effectiveToken,
-      };
-    }
-    return publicView;
+    const stored = await getSetting('telegram', null);
+    return formatTelegramConfig(stored, includeSecret);
   }
 
   function mergeTelegramPatch(current, patch = {}) {
@@ -638,24 +661,97 @@ export function createD1Db(d1, env = {}) {
     return { cleared: true, calendars: 0, servers: 0 };
   }
 
+  async function getBootstrapSnapshot() {
+    const [settingsRes, calendarsRes, serversRes] = await d1.batch([
+      stmt(
+        "SELECT key, value FROM settings WHERE key IN ('security', 'telegram', 'fx', 'appearance')"
+      ),
+      stmt('SELECT * FROM calendars ORDER BY sort_order ASC, created_at ASC'),
+      stmt('SELECT * FROM servers ORDER BY next_renewal_date ASC, name ASC'),
+    ]);
+
+    const settingsMap = Object.create(null);
+    for (const row of toPlainList(settingsRes)) {
+      settingsMap[row.key] = parseSettingValue(row.value, null);
+    }
+
+    const rawCalendars = toPlainList(calendarsRes);
+    const servers = toPlainList(serversRes);
+
+    const totalByCal = new Map();
+    const activeByCal = new Map();
+    for (const srv of servers) {
+      totalByCal.set(srv.calendar_id, (totalByCal.get(srv.calendar_id) || 0) + 1);
+      if (srv.status === 'active') {
+        activeByCal.set(srv.calendar_id, (activeByCal.get(srv.calendar_id) || 0) + 1);
+      }
+    }
+
+    const calendars = rawCalendars.map((c) => ({
+      ...c,
+      server_count: totalByCal.get(c.id) || 0,
+      active_server_count: activeByCal.get(c.id) || 0,
+    }));
+
+    return {
+      calendars,
+      servers,
+      security: normalizeSecurityConfig(settingsMap.security),
+      fx: normalizeFxConfig(settingsMap.fx),
+      appearance: formatAppearanceConfig(settingsMap.appearance),
+      telegram: formatTelegramConfig(settingsMap.telegram, false),
+    };
+  }
+
+  async function batchUpdateServerRenewalDates(updates = []) {
+    if (!Array.isArray(updates) || updates.length === 0) return 0;
+    const ts = nowIso();
+    const batchStmts = updates.map((item) =>
+      stmt('UPDATE servers SET next_renewal_date = ?, updated_at = ? WHERE id = ?', [
+        item.nextDate,
+        ts,
+        item.id,
+      ])
+    );
+    await d1.batch(batchStmts);
+    return updates.length;
+  }
+
   async function ensureInitialized() {
     if (initializedD1.has(d1)) return;
 
+    // Fast path: avoid DDL write-lock round trip when schema & defaults are already initialized.
+    try {
+      const initialized = await getSetting('app_initialized', false);
+      if (initialized === true) {
+        initializedD1.add(d1);
+        return;
+      }
+    } catch {
+      // Schema not created yet; fall through to idempotent initialization
+    }
+
     await d1.batch(SCHEMA_STATEMENTS.map((sql) => d1.prepare(sql)));
-    const initialized = await getSetting('app_initialized', false);
-    if (initialized !== true) {
+    const existingRows = toPlainList(
+      await stmt(
+        "SELECT key, value FROM settings WHERE key IN ('app_initialized', 'appearance', 'fx', 'telegram')"
+      ).all()
+    );
+    const existingMap = Object.create(null);
+    for (const row of existingRows) {
+      existingMap[row.key] = parseSettingValue(row.value, null);
+    }
+
+    if (existingMap.app_initialized !== true) {
       const ts = nowIso();
       const batchStmts = [];
-      const existingAppearance = await getSetting('appearance', null);
-      if (!existingAppearance) {
+      if (!existingMap.appearance) {
         batchStmts.push(buildSetSettingStmt('appearance', { ...DEFAULT_APPEARANCE_CONFIG }, ts));
       }
-      const existingFx = await getSetting('fx', null);
-      if (!existingFx) {
+      if (!existingMap.fx) {
         batchStmts.push(buildSetSettingStmt('fx', normalizeFxConfig(null), ts));
       }
-      const existingTelegram = await getSetting('telegram', null);
-      if (!existingTelegram) {
+      if (!existingMap.telegram) {
         batchStmts.push(
           buildSetSettingStmt('telegram', { ...DEFAULT_TELEGRAM_CONFIG, apiBase: '' }, ts)
         );
@@ -864,6 +960,8 @@ export function createD1Db(d1, env = {}) {
     raw: d1,
     close,
     ensureInitialized,
+    getBootstrapSnapshot,
+    batchUpdateServerRenewalDates,
     seedIfEmpty,
     resetDemo,
     clearAllData,

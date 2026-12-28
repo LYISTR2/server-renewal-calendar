@@ -302,12 +302,8 @@ function jsonResponse(payload, status = 200, extraHeaders = {}) {
   });
 }
 
-export async function resolveAuthContext(db, env) {
+export function resolveAuthContextFromSecurity(rawSecurity, env) {
   const envPassword = getConfiguredPassword(env);
-  const rawSecurity =
-    db && typeof db.getSecurityConfig === 'function'
-      ? await db.getSecurityConfig()
-      : DEFAULT_SECURITY_CONFIG;
   const security = normalizeSecurityConfig(rawSecurity);
   const envMode =
     env && typeof env.ACCESS_MODE === 'string' && VALID_ACCESS_MODES.includes(env.ACCESS_MODE.trim())
@@ -348,8 +344,21 @@ export async function resolveAuthContext(db, env) {
   };
 }
 
-export async function getRequestAuthState(request, env, db = null, nowMs = Date.now()) {
-  const ctx = await resolveAuthContext(db, env);
+export async function resolveAuthContext(db, env) {
+  const rawSecurity =
+    db && typeof db.getSecurityConfig === 'function'
+      ? await db.getSecurityConfig()
+      : DEFAULT_SECURITY_CONFIG;
+  return resolveAuthContextFromSecurity(rawSecurity, env);
+}
+
+export async function getRequestAuthStateFromSecurity(
+  request,
+  env,
+  rawSecurity,
+  nowMs = Date.now()
+) {
+  const ctx = resolveAuthContextFromSecurity(rawSecurity, env);
   if (ctx.setupRequired) {
     return {
       enabled: true,
@@ -373,6 +382,14 @@ export async function getRequestAuthState(request, env, db = null, nowMs = Date.
     accessMode: ctx.accessMode,
     passwordSource: ctx.passwordSource,
   };
+}
+
+export async function getRequestAuthState(request, env, db = null, nowMs = Date.now()) {
+  const rawSecurity =
+    db && typeof db.getSecurityConfig === 'function'
+      ? await db.getSecurityConfig()
+      : DEFAULT_SECURITY_CONFIG;
+  return getRequestAuthStateFromSecurity(request, env, rawSecurity, nowMs);
 }
 
 export async function isRequestAuthenticated(request, env, nowMs = Date.now(), db = null) {

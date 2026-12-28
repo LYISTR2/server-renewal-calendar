@@ -10,7 +10,7 @@ import {
   formatCycle,
   isReadOnlyMode,
   matchesSearchFilter
-} from './state.js';
+} from './state.js?v=20261228';
 
 const MAX_CHIPS_PER_CELL = 3;
 

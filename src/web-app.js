@@ -23,10 +23,12 @@ import {
 import {
   getAuthStatus,
   getRequestAuthState,
+  getRequestAuthStateFromSecurity,
   handleLogin,
   handleLogout,
   handleSetup,
   handleUpdateAuthSettings,
+  parseCookies,
   timingSafeEqualString,
   verifySameOriginRequest,
 } from './auth.js';
@@ -37,6 +39,30 @@ import {
 import { syncFxRates } from './fx.js';
 
 const MAX_BODY_BYTES = 1024 * 1024; // 1MB
+export const BOOTSTRAP_HTML_MARKER = '<!--__SRCAL_BOOTSTRAP__-->';
+export const ACTIVE_CALENDAR_COOKIE_NAME = 'srcal_cal';
+
+export function isMissingTableError(err) {
+  if (!err) return false;
+  return /no such table/i.test(String(err.message || err));
+}
+
+export function serializeInlineJson(value) {
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
+export function injectBootstrapIntoHtml(html, envelope) {
+  if (typeof html !== 'string' || !html.includes(BOOTSTRAP_HTML_MARKER)) {
+    return null;
+  }
+  const scriptTag = `<script id="__srcal_bootstrap__" type="application/json">${serializeInlineJson(envelope)}</script>`;
+  return html.replace(BOOTSTRAP_HTML_MARKER, () => scriptTag);
+}
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -495,8 +521,184 @@ function validateTelegramPayload(body) {
   return out;
 }
 
+async function loadBootstrapSnapshot(db) {
+  if (db && typeof db.getBootstrapSnapshot === 'function') {
+    return await db.getBootstrapSnapshot();
+  }
+  const [calendars, servers, security, fx, appearance, telegram] = await Promise.all([
+    db.listCalendars(),
+    db.listServers(),
+    typeof db.getSecurityConfig === 'function' ? db.getSecurityConfig() : Promise.resolve(null),
+    db.getFxConfig(),
+    db.getAppearanceConfig(),
+    db.getTelegramConfig(false),
+  ]);
+  return { calendars, servers, security, fx, appearance, telegram };
+}
+
+function resolveCalendarId(requestedId, calendars) {
+  const cleaned = String(requestedId || 'all').trim() || 'all';
+  if (cleaned === 'all') return 'all';
+  if (Array.isArray(calendars) && calendars.some((c) => c.id === cleaned)) {
+    return cleaned;
+  }
+  return cleaned;
+}
+
+function assembleCalendarPayload(
+  snapshot,
+  {
+    year,
+    month,
+    today,
+    calendarId = 'all',
+    includeBootstrap = false,
+    readOnly = false,
+    authState = null,
+  }
+) {
+  const { calendars, servers: rawAllServers, fx, appearance, telegram: telegramCfg } = snapshot;
+  const allServers = readOnly ? rawAllServers.map(redactServerForPublic) : rawAllServers;
+
+  const scopedServers =
+    calendarId === 'all'
+      ? allServers
+      : allServers.filter((srv) => srv.calendar_id === calendarId);
+  const scopedCalendars =
+    calendarId === 'all'
+      ? calendars
+      : calendars.filter((cal) => cal.id === calendarId);
+
+  const eventsByDate = buildEventsByDate({
+    servers: scopedServers,
+    calendars,
+    year,
+    month,
+    fxConfig: fx,
+    todayYmd: today,
+    remindDaysBefore: telegramCfg.remindDaysBefore,
+  });
+
+  const summary = computeSummary({
+    servers: scopedServers,
+    calendars: scopedCalendars,
+    year,
+    month,
+    fxConfig: fx,
+    todayYmd: today,
+    remindDaysBefore: telegramCfg.remindDaysBefore,
+  });
+
+  if (includeBootstrap) {
+    const payload = {
+      year,
+      month,
+      today,
+      calendarId,
+      readOnly,
+      calendars,
+      servers: allServers,
+      eventsByDate,
+      summary,
+      appearance,
+      fx,
+      telegram: readOnly ? redactTelegramForPublic(telegramCfg) : telegramCfg,
+    };
+    if (authState) {
+      payload.auth = authState;
+    }
+    return payload;
+  }
+
+  return {
+    year,
+    month,
+    today,
+    calendarId,
+    readOnly,
+    servers: scopedServers,
+    eventsByDate,
+    summary,
+  };
+}
+
+/**
+ * Single-DB-batch bootstrap builder used by GET / HTML injection (1-RTT instant load).
+ * Returns safe auth-only envelope when unauthenticated in private/setup mode, never leaking private data.
+ */
+export async function buildInitialPageBootstrap(request, options = {}) {
+  const { db, env = {}, now } = options;
+  const nowDate = typeof now === 'function' ? now() : new Date();
+  const snapshot = await loadBootstrapSnapshot(db);
+  const authState = await getRequestAuthStateFromSecurity(
+    request,
+    env,
+    snapshot.security,
+    nowDate.getTime()
+  );
+
+  if (authState.setupRequired) {
+    return {
+      status: 401,
+      fx: snapshot.fx,
+      envelope: {
+        ok: false,
+        authRequired: true,
+        auth: authState,
+      },
+    };
+  }
+
+  const isReadOnlyVisitor = !authState.authenticated && authState.accessMode === 'public_readonly';
+  if (!authState.authenticated && !isReadOnlyVisitor) {
+    return {
+      status: 401,
+      fx: snapshot.fx,
+      envelope: {
+        ok: false,
+        authRequired: true,
+        auth: authState,
+      },
+    };
+  }
+
+  const today = getTodayInTimezone(snapshot.telegram.timezone || 'Asia/Shanghai', nowDate);
+  await rollForwardAutoRenewServers(db, today, snapshot.servers);
+
+  const cookies = parseCookies(request.headers.get('cookie') || '');
+  const rawCalCookie = String(cookies[ACTIVE_CALENDAR_COOKIE_NAME] || '').trim();
+  const calendarId =
+    rawCalCookie &&
+    rawCalCookie !== 'all' &&
+    snapshot.calendars.some((c) => c.id === rawCalCookie)
+      ? rawCalCookie
+      : 'all';
+
+  const todayParts = parseYmd(today);
+  const data = assembleCalendarPayload(snapshot, {
+    year: todayParts.year,
+    month: todayParts.month,
+    today,
+    calendarId,
+    includeBootstrap: true,
+    readOnly: isReadOnlyVisitor,
+    authState,
+  });
+
+  return {
+    status: 200,
+    fx: snapshot.fx,
+    envelope: {
+      ok: true,
+      authRequired: false,
+      auth: authState,
+      data,
+    },
+  };
+}
+
 export async function handleApiRequest(request, options = {}) {
-  const { db, env = {}, fetchImpl, now, telegram } = options;
+  const { db, env = {}, fetchImpl, now, telegram, onBootstrapFx, rethrowMissingTable = false } = options;
   const method = String(request.method || 'GET').toUpperCase();
   const url = new URL(request.url);
   const pathname = url.pathname.replace(/\/+$/, '') || '/';
@@ -513,81 +715,6 @@ export async function handleApiRequest(request, options = {}) {
   async function getToday() {
     const tg = await db.getTelegramConfig(false);
     return getTodayInTimezone(tg.timezone || 'Asia/Shanghai', nowFn());
-  }
-
-  async function buildCalendarViewPayload(includeBootstrap = false, { readOnly = false } = {}) {
-    const today = await getToday();
-    if (includeBootstrap) {
-      await rollForwardAutoRenewServers(db, today);
-    }
-    const [calendars, rawAllServers, fx, telegramCfg] = await Promise.all([
-      db.listCalendars(),
-      db.listServers(),
-      db.getFxConfig(),
-      db.getTelegramConfig(false),
-    ]);
-
-    const allServers = readOnly ? rawAllServers.map(redactServerForPublic) : rawAllServers;
-    const { year, month } = parseYearMonth(searchParams, today);
-    const calendarId = (searchParams.get('calendarId') || 'all').trim() || 'all';
-
-    const scopedServers =
-      calendarId === 'all'
-        ? allServers
-        : allServers.filter((srv) => srv.calendar_id === calendarId);
-    const scopedCalendars =
-      calendarId === 'all'
-        ? calendars
-        : calendars.filter((cal) => cal.id === calendarId);
-
-    const eventsByDate = buildEventsByDate({
-      servers: scopedServers,
-      calendars,
-      year,
-      month,
-      fxConfig: fx,
-      todayYmd: today,
-      remindDaysBefore: telegramCfg.remindDaysBefore,
-    });
-
-    const summary = computeSummary({
-      servers: scopedServers,
-      calendars: scopedCalendars,
-      year,
-      month,
-      fxConfig: fx,
-      todayYmd: today,
-      remindDaysBefore: telegramCfg.remindDaysBefore,
-    });
-
-    if (includeBootstrap) {
-      const appearance = await db.getAppearanceConfig();
-      return {
-        year,
-        month,
-        today,
-        calendarId,
-        readOnly,
-        calendars,
-        servers: allServers,
-        eventsByDate,
-        summary,
-        appearance,
-        fx,
-        telegram: readOnly ? redactTelegramForPublic(telegramCfg) : telegramCfg,
-      };
-    }
-
-    return {
-      year,
-      month,
-      today,
-      calendarId,
-      readOnly,
-      servers: scopedServers,
-      eventsByDate,
-      summary,
-    };
   }
 
   try {
@@ -633,6 +760,73 @@ export async function handleApiRequest(request, options = {}) {
     if (pathname === '/api/auth/logout') {
       if (method !== 'POST') return jsonResponse({ error: 'Method Not Allowed' }, 405);
       return handleLogout(request);
+    }
+
+    // Fast single-batch path for GET /api/bootstrap and GET /api/calendar-view (1 DB round trip total)
+    if (method === 'GET' && (pathname === '/api/bootstrap' || pathname === '/api/calendar-view')) {
+      const nowDate = nowFn();
+      const snapshot = await loadBootstrapSnapshot(db);
+      const authState = await getRequestAuthStateFromSecurity(
+        request,
+        env,
+        snapshot.security,
+        nowDate.getTime()
+      );
+
+      if (authState.setupRequired) {
+        return jsonResponse(
+          {
+            error: '请先设置初始管理员密码',
+            authRequired: true,
+            setupRequired: true,
+            accessMode: authState.accessMode,
+            passwordSource: authState.passwordSource,
+            auth: authState,
+          },
+          401
+        );
+      }
+
+      const isReadOnlyVisitor =
+        !authState.authenticated && authState.accessMode === 'public_readonly';
+
+      if (!authState.authenticated && !isReadOnlyVisitor) {
+        return jsonResponse(
+          {
+            error: 'Unauthorized',
+            authRequired: true,
+            setupRequired: false,
+            accessMode: authState.accessMode,
+            passwordSource: authState.passwordSource,
+            auth: authState,
+          },
+          401
+        );
+      }
+
+      const includeBootstrap = pathname === '/api/bootstrap';
+      const today = getTodayInTimezone(snapshot.telegram.timezone || 'Asia/Shanghai', nowDate);
+      if (includeBootstrap) {
+        await rollForwardAutoRenewServers(db, today, snapshot.servers);
+      }
+
+      const { year, month } = parseYearMonth(searchParams, today);
+      const calendarId = resolveCalendarId(searchParams.get('calendarId'), snapshot.calendars);
+      const payload = assembleCalendarPayload(snapshot, {
+        year,
+        month,
+        today,
+        calendarId,
+        includeBootstrap,
+        readOnly: isReadOnlyVisitor,
+        authState: includeBootstrap ? authState : null,
+      });
+
+      if (includeBootstrap && typeof onBootstrapFx === 'function') {
+        onBootstrapFx(snapshot.fx);
+      }
+
+      return jsonResponse(payload, 200);
     }
 
     const authState = await getRequestAuthState(request, env, db, nowFn().getTime());
@@ -740,15 +934,6 @@ export async function handleApiRequest(request, options = {}) {
           401
         );
       }
-    }
-
-    // 6. Bootstrap & Calendar View
-    if (method === 'GET' && pathname === '/api/bootstrap') {
-      return jsonResponse(await buildCalendarViewPayload(true, { readOnly: isReadOnlyVisitor }), 200);
-    }
-
-    if (method === 'GET' && pathname === '/api/calendar-view') {
-      return jsonResponse(await buildCalendarViewPayload(false, { readOnly: isReadOnlyVisitor }), 200);
     }
 
     // 6. Calendars CRUD
@@ -1059,6 +1244,9 @@ export async function handleApiRequest(request, options = {}) {
   } catch (err) {
     if (err instanceof HttpError) {
       return jsonResponse({ error: err.message }, err.status);
+    }
+    if (rethrowMissingTable && isMissingTableError(err)) {
+      throw err;
     }
     console.error(
       JSON.stringify({

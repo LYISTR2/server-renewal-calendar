@@ -9,17 +9,59 @@
     type="image/svg+xml"
     href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23FFFFFF'/%3E%3Crect x='2' y='2' width='28' height='28' fill='none' stroke='%230A0A0A' stroke-width='2.5'/%3E%3Crect x='2' y='2' width='28' height='8' fill='%230A0A0A'/%3E%3Crect x='20' y='15' width='7' height='7' fill='%23E1251B'/%3E%3C/svg%3E"
   />
-  <link rel="stylesheet" href="/css/swiss-default.css" />
+  <link rel="stylesheet" href="/css/swiss-default.css?v=20261228" />
+  <link rel="modulepreload" href="/js/app.js?v=20261228" />
+  <link rel="modulepreload" href="/js/api-client.js?v=20261228" />
+  <link rel="modulepreload" href="/js/state.js?v=20261228" />
+  <link rel="modulepreload" href="/js/calendar-view.js?v=20261228" />
   <style id="user-global-css"></style>
   <style id="user-calendar-css"></style>
+  <!--__SRCAL_BOOTSTRAP__-->
   <script>
     (function () {
       try {
+        var bootEl = document.getElementById('__srcal_bootstrap__');
+        var boot = null;
+        if (bootEl && bootEl.textContent) {
+          boot = JSON.parse(bootEl.textContent);
+          window.__SRCAL_BOOTSTRAP__ = boot;
+        }
+
+        if (boot && boot.authRequired) {
+          document.documentElement.classList.add('srcal-auth-locked');
+          return;
+        }
+
+        var activeCal = 'all';
+        try {
+          activeCal = localStorage.getItem('srcal_active_calendar') || 'all';
+        } catch (_e) {
+          activeCal = 'all';
+        }
+
+        if (boot && boot.ok && boot.data) {
+          var serverGlobalCss = (boot.data.appearance && boot.data.appearance.globalCss) || '';
+          if (serverGlobalCss) {
+            document.getElementById('user-global-css').textContent = serverGlobalCss;
+          }
+          if (activeCal && activeCal !== 'all' && Array.isArray(boot.data.calendars)) {
+            for (var i = 0; i < boot.data.calendars.length; i += 1) {
+              var cal = boot.data.calendars[i];
+              if (cal && cal.id === activeCal && cal.custom_css) {
+                document.getElementById('user-calendar-css').textContent = cal.custom_css;
+                break;
+              }
+            }
+          }
+          return;
+        }
+
+        // Static fallback (when HTML was served without server bootstrap injection):
+        // apply cached custom CSS immediately and kick off /api/bootstrap in parallel with CSS/JS.
         var globalCss = localStorage.getItem('srcal_global_css');
         if (globalCss) {
           document.getElementById('user-global-css').textContent = globalCss;
         }
-        var activeCal = localStorage.getItem('srcal_active_calendar');
         var calMapRaw = localStorage.getItem('srcal_calendar_css_map');
         if (activeCal && activeCal !== 'all' && calMapRaw) {
           var calMap = JSON.parse(calMapRaw);
@@ -27,8 +69,19 @@
             document.getElementById('user-calendar-css').textContent = calMap[activeCal];
           }
         }
+        if (typeof fetch === 'function') {
+          var qs = activeCal && activeCal !== 'all'
+            ? '?calendarId=' + encodeURIComponent(activeCal)
+            : '';
+          window.__SRCAL_EARLY_BOOT__ = fetch('/api/bootstrap' + qs, {
+            credentials: 'same-origin',
+            headers: { Accept: 'application/json' }
+          }).catch(function () {
+            return null;
+          });
+        }
       } catch (_err) {
-        // Ignore storage errors
+        // Ignore storage / parse errors
       }
     })();
   </script>
@@ -781,6 +834,6 @@
   <!-- Toast Notification Region -->
   <div class="toast-region" id="toast-region" aria-live="polite"></div>
 
-  <script type="module" src="/js/app.js"></script>
+  <script type="module" src="/js/app.js?v=20261228"></script>
 </body>
 </html>

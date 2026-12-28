@@ -105,6 +105,13 @@ export function saveActiveCalendarId(calendarId) {
   } catch {
     // ignore storage errors
   }
+  try {
+    if (typeof document !== 'undefined') {
+      document.cookie = `srcal_cal=${encodeURIComponent(state.activeCalendarId)}; Path=/; Max-Age=31536000; SameSite=Lax`;
+    }
+  } catch {
+    // ignore cookie errors
+  }
 }
 
 export function formatLocalYmd(d) {

@@ -8,7 +8,7 @@
  * - Spend Analytics, 12-Month Forecast, FX Rates & Data Management Drawer
  */
 
-import { api } from './api-client.js';
+import { api } from './api-client.js?v=20261228';
 import {
   state,
   saveActiveCalendarId,
@@ -24,13 +24,21 @@ import {
   matchesSearchFilter,
   applyStylesToDom,
   showToast
-} from './state.js';
-import {
-  CSS_PRESETS,
-  getPresetById,
-  CSS_STARTER_TEMPLATE,
-  CSS_AI_PROMPT
-} from '../css/presets.js';
+} from './state.js?v=20261228';
+
+let presetsModuleCache = null;
+let presetsModulePromise = null;
+
+async function loadPresetsModule() {
+  if (presetsModuleCache) return presetsModuleCache;
+  if (!presetsModulePromise) {
+    presetsModulePromise = import('../css/presets.js?v=20261228').then((mod) => {
+      presetsModuleCache = mod;
+      return mod;
+    });
+  }
+  return presetsModulePromise;
+}
 
 let callbacks = {
   onRefreshAll: async () => {},
@@ -416,8 +424,15 @@ function renderCssPresets() {
   const grid = document.getElementById('css-preset-grid');
   if (!grid) return;
 
+  if (!presetsModuleCache) {
+    loadPresetsModule()
+      .then(() => renderCssPresets())
+      .catch(() => {});
+    return;
+  }
+
   const activePreset = state.cssDraft.preset;
-  grid.innerHTML = CSS_PRESETS.map((preset) => {
+  grid.innerHTML = presetsModuleCache.CSS_PRESETS.map((preset) => {
     const isActive = state.cssDraft.scope === 'global' && activePreset === preset.id;
     const dots = preset.swatches
       .map((hex) => `<span class="preset-dot" style="background:${escapeHtml(hex)}"></span>`)
@@ -498,7 +513,7 @@ function syncCssStudioUi() {
   renderCssPresets();
 }
 
-export function openCssDrawer({ initialScope = 'global' } = {}) {
+export async function openCssDrawer({ initialScope = 'global' } = {}) {
   if (isReadOnlyMode()) {
     callbacks.onRequestAdminLogin();
     return;
@@ -511,8 +526,14 @@ export function openCssDrawer({ initialScope = 'global' } = {}) {
     globalCss: state.appearance?.globalCss || '',
     calendarCss: activeCal?.custom_css || ''
   };
-  syncCssStudioUi();
   openOverlay('drawer-css');
+  syncCssStudioUi();
+  try {
+    await loadPresetsModule();
+    renderCssPresets();
+  } catch {
+    // ignore preset load error
+  }
 }
 
 /* ==========================================================================
@@ -1255,10 +1276,11 @@ export function initDrawers(cb) {
     syncCssStudioUi();
   });
 
-  document.getElementById('css-preset-grid')?.addEventListener('click', (e) => {
+  document.getElementById('css-preset-grid')?.addEventListener('click', async (e) => {
     const card = e.target.closest('[data-preset-id]');
     if (!card) return;
-    const preset = getPresetById(card.getAttribute('data-preset-id'));
+    const mod = await loadPresetsModule();
+    const preset = mod.getPresetById(card.getAttribute('data-preset-id'));
     state.cssDraft.scope = 'global';
     state.cssDraft.preset = preset.id;
     state.cssDraft.globalCss = preset.css;
@@ -1276,7 +1298,8 @@ export function initDrawers(cb) {
       state.cssDraft.calendarCss = cssEditor.value;
     } else {
       state.cssDraft.globalCss = cssEditor.value;
-      const matched = CSS_PRESETS.find((p) => p.css.trim() === cssEditor.value.trim());
+      const presets = presetsModuleCache?.CSS_PRESETS || [];
+      const matched = presets.find((p) => p.css.trim() === cssEditor.value.trim());
       state.cssDraft.preset = matched ? matched.id : 'custom';
       renderCssPresets();
     }
@@ -1368,13 +1391,14 @@ export function initDrawers(cb) {
     }
   });
 
-  document.getElementById('btn-css-insert-template')?.addEventListener('click', () => {
+  document.getElementById('btn-css-insert-template')?.addEventListener('click', async () => {
     if (!cssEditor) return;
     const existing = cssEditor.value.trim();
     if (existing && !window.confirm('当前编辑器已有代码，确定替换为完整的注释示例模板吗？')) {
       return;
     }
-    cssEditor.value = CSS_STARTER_TEMPLATE;
+    const mod = await loadPresetsModule();
+    cssEditor.value = mod.CSS_STARTER_TEMPLATE;
     cssEditor.dispatchEvent(new Event('input', { bubbles: true }));
     cssEditor.focus();
     cssEditor.setSelectionRange(0, 0);
@@ -1383,7 +1407,8 @@ export function initDrawers(cb) {
 
   document.getElementById('btn-css-copy-ai-prompt')?.addEventListener('click', async () => {
     try {
-      await copyTextToClipboard(CSS_AI_PROMPT);
+      const mod = await loadPresetsModule();
+      await copyTextToClipboard(mod.CSS_AI_PROMPT);
       showToast('已复制 AI 主题提示词，粘贴给任意 AI 并在末行描述风格即可生成 CSS', 'success');
     } catch (err) {
       showToast(err.message || '复制失败，可点右上角「写法说明」查看并复制', 'error');

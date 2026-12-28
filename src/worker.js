@@ -5,14 +5,41 @@
  */
 
 import { createD1Db } from './db-d1.js';
-import { handleApiRequest } from './web-app.js';
+import {
+  buildInitialPageBootstrap,
+  handleApiRequest,
+  injectBootstrapIntoHtml,
+  isMissingTableError,
+} from './web-app.js';
 import { runScheduledReminderTick } from './telegram.js';
 import { isFxStale, syncFxRates } from './fx.js';
+
+async function runWithLazyD1Init(db, fn) {
+  try {
+    return await fn(true);
+  } catch (err) {
+    if (!isMissingTableError(err)) {
+      throw err;
+    }
+    await db.ensureInitialized();
+    return await fn(false);
+  }
+}
+
+function scheduleAsyncFxWarmup(db, fx, ctx) {
+  if (fx && isFxStale(fx) && ctx && typeof ctx.waitUntil === 'function') {
+    ctx.waitUntil(
+      syncFxRates(db, { force: false, fetchImpl: globalThis.fetch }).catch(() => {})
+    );
+  }
+}
 
 export default {
   async fetch(request, env, ctx) {
     try {
       const url = new URL(request.url);
+      const method = String(request.method || 'GET').toUpperCase();
+
       if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
         if (!env || !env.DB) {
           return new Response(
@@ -28,28 +55,77 @@ export default {
           );
         }
         const db = createD1Db(env.DB, env);
-        await db.ensureInitialized();
-        const response = await handleApiRequest(request, { db, env });
+        let bootstrapFx = null;
 
-        // Warm live FX rates asynchronously on first /api/bootstrap without blocking first paint
-        if (
-          url.pathname.replace(/\/+$/, '') === '/api/bootstrap' &&
-          response.status === 200 &&
-          ctx &&
-          typeof ctx.waitUntil === 'function'
-        ) {
-          const fx = await db.getFxConfig();
-          if (isFxStale(fx)) {
-            ctx.waitUntil(
-              syncFxRates(db, { force: false, fetchImpl: globalThis.fetch }).catch(() => {})
-            );
-          }
+        let response;
+        if (method === 'GET' || method === 'HEAD') {
+          // Zero upfront DDL / app_initialized queries on initialized DBs; auto-heals fresh DBs on demand
+          response = await runWithLazyD1Init(db, (rethrowMissingTable) =>
+            handleApiRequest(request, {
+              db,
+              env,
+              rethrowMissingTable,
+              onBootstrapFx: (fx) => {
+                bootstrapFx = fx;
+              },
+            })
+          );
+        } else {
+          await db.ensureInitialized();
+          response = await handleApiRequest(request, { db, env });
+        }
+
+        // Warm live FX rates asynchronously without blocking response or re-querying D1
+        if (response.status === 200 && bootstrapFx) {
+          scheduleAsyncFxWarmup(db, bootstrapFx, ctx);
         }
 
         return response;
       }
 
       if (env && env.ASSETS && typeof env.ASSETS.fetch === 'function') {
+        const isHtmlEntry =
+          method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html');
+
+        if (isHtmlEntry && env.DB) {
+          const db = createD1Db(env.DB, env);
+          // Fetch HTML template (without conditional headers so we always receive the full HTML body)
+          // in parallel with a single D1 read batch for 1-RTT instant page hydration.
+          const cleanAssetReq = new Request(request.url, { method: 'GET' });
+          const [assetRes, bootResult] = await Promise.all([
+            env.ASSETS.fetch(cleanAssetReq),
+            runWithLazyD1Init(db, () => buildInitialPageBootstrap(request, { db, env })).catch(
+              () => null
+            ),
+          ]);
+
+          const contentType = assetRes.headers.get('content-type') || '';
+          if (assetRes.status === 200 && /text\/html/i.test(contentType) && bootResult) {
+            const html = await assetRes.text();
+            const injected = injectBootstrapIntoHtml(html, bootResult.envelope);
+            if (injected !== null) {
+              if (bootResult.status === 200) {
+                scheduleAsyncFxWarmup(db, bootResult.fx, ctx);
+              }
+              return new Response(injected, {
+                status: 200,
+                headers: {
+                  'Content-Type': 'text/html; charset=utf-8',
+                  'Cache-Control': 'private, no-store',
+                  Vary: 'Cookie',
+                  'X-Content-Type-Options': 'nosniff',
+                },
+              });
+            }
+            return new Response(html, {
+              status: assetRes.status,
+              headers: assetRes.headers,
+            });
+          }
+
+          return assetRes;
+        }
+
         return await env.ASSETS.fetch(request);
       }
 

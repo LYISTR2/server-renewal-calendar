@@ -61,6 +61,10 @@ textarea {
   display: none !important;
 }
 
+html.srcal-auth-locked .app-shell {
+  visibility: hidden;
+}
+
 /* ==========================================================================
    1. Full-Viewport Architectural Shell
    ========================================================================== */

@@ -77,8 +77,16 @@ export function createDb(dbPath = process.env.DB_PATH || './data/renewals.db') {
     return value;
   }
 
-  function getAppearanceConfig() {
-    const stored = getSetting('appearance', null);
+  function parseSettingValue(rawVal, fallback = null) {
+    if (rawVal === undefined || rawVal === null) return fallback;
+    try {
+      return JSON.parse(rawVal);
+    } catch {
+      return rawVal;
+    }
+  }
+
+  function formatAppearanceConfig(stored) {
     return {
       preset:
         typeof stored?.preset === 'string' && stored.preset
@@ -89,6 +97,68 @@ export function createDb(dbPath = process.env.DB_PATH || './data/renewals.db') {
           ? stored.globalCss
           : DEFAULT_APPEARANCE_CONFIG.globalCss,
     };
+  }
+
+  function normalizeStoredTelegram(storedRaw) {
+    const stored = storedRaw && typeof storedRaw === 'object' ? storedRaw : {};
+    return {
+      enabled: Boolean(stored.enabled ?? DEFAULT_TELEGRAM_CONFIG.enabled),
+      botToken:
+        typeof stored.botToken === 'string' ? stored.botToken : DEFAULT_TELEGRAM_CONFIG.botToken,
+      chatId: typeof stored.chatId === 'string' ? stored.chatId : DEFAULT_TELEGRAM_CONFIG.chatId,
+      apiBase: typeof stored.apiBase === 'string' ? stored.apiBase : '',
+      remindDaysBefore:
+        stored.remindDaysBefore !== undefined && Number.isFinite(Number(stored.remindDaysBefore))
+          ? Math.max(0, Math.trunc(Number(stored.remindDaysBefore)))
+          : DEFAULT_TELEGRAM_CONFIG.remindDaysBefore,
+      catchUpWindow:
+        stored.catchUpWindow !== undefined
+          ? Boolean(stored.catchUpWindow)
+          : DEFAULT_TELEGRAM_CONFIG.catchUpWindow,
+      dailyCheckTime:
+        typeof stored.dailyCheckTime === 'string' && stored.dailyCheckTime.trim()
+          ? stored.dailyCheckTime.trim()
+          : DEFAULT_TELEGRAM_CONFIG.dailyCheckTime,
+      timezone:
+        typeof stored.timezone === 'string' && stored.timezone.trim()
+          ? stored.timezone.trim()
+          : DEFAULT_TELEGRAM_CONFIG.timezone,
+      messageTemplate: typeof stored.messageTemplate === 'string' ? stored.messageTemplate : '',
+    };
+  }
+
+  function formatTelegramConfig(storedRaw, includeSecret = false) {
+    const stored = normalizeStoredTelegram(storedRaw);
+    const effectiveToken = stored.botToken || (process.env.TG_BOT_TOKEN || '').trim();
+    const effectiveChatId = stored.chatId || (process.env.TG_CHAT_ID || '').trim();
+    const effectiveApiBase = normalizeApiBase(
+      stored.apiBase || process.env.TG_API_BASE || DEFAULT_TELEGRAM_CONFIG.apiBase
+    );
+
+    const publicView = {
+      enabled: stored.enabled,
+      hasBotToken: Boolean(effectiveToken),
+      botTokenMasked: maskBotToken(effectiveToken),
+      chatId: effectiveChatId,
+      apiBase: effectiveApiBase,
+      remindDaysBefore: stored.remindDaysBefore,
+      catchUpWindow: stored.catchUpWindow,
+      dailyCheckTime: stored.dailyCheckTime,
+      timezone: stored.timezone,
+      messageTemplate: stored.messageTemplate,
+    };
+
+    if (includeSecret) {
+      return {
+        ...publicView,
+        botToken: effectiveToken,
+      };
+    }
+    return publicView;
+  }
+
+  function getAppearanceConfig() {
+    return formatAppearanceConfig(getSetting('appearance', null));
   }
 
   function saveAppearanceConfig(patch = {}) {
@@ -129,61 +199,11 @@ export function createDb(dbPath = process.env.DB_PATH || './data/renewals.db') {
   }
 
   function readStoredTelegramConfig() {
-    const stored = getSetting('telegram', null) || {};
-    return {
-      enabled: Boolean(stored.enabled ?? DEFAULT_TELEGRAM_CONFIG.enabled),
-      botToken:
-        typeof stored.botToken === 'string' ? stored.botToken : DEFAULT_TELEGRAM_CONFIG.botToken,
-      chatId: typeof stored.chatId === 'string' ? stored.chatId : DEFAULT_TELEGRAM_CONFIG.chatId,
-      apiBase: typeof stored.apiBase === 'string' ? stored.apiBase : '',
-      remindDaysBefore:
-        stored.remindDaysBefore !== undefined && Number.isFinite(Number(stored.remindDaysBefore))
-          ? Math.max(0, Math.trunc(Number(stored.remindDaysBefore)))
-          : DEFAULT_TELEGRAM_CONFIG.remindDaysBefore,
-      catchUpWindow:
-        stored.catchUpWindow !== undefined
-          ? Boolean(stored.catchUpWindow)
-          : DEFAULT_TELEGRAM_CONFIG.catchUpWindow,
-      dailyCheckTime:
-        typeof stored.dailyCheckTime === 'string' && stored.dailyCheckTime.trim()
-          ? stored.dailyCheckTime.trim()
-          : DEFAULT_TELEGRAM_CONFIG.dailyCheckTime,
-      timezone:
-        typeof stored.timezone === 'string' && stored.timezone.trim()
-          ? stored.timezone.trim()
-          : DEFAULT_TELEGRAM_CONFIG.timezone,
-      messageTemplate: typeof stored.messageTemplate === 'string' ? stored.messageTemplate : '',
-    };
+    return normalizeStoredTelegram(getSetting('telegram', null));
   }
 
   function getTelegramConfig(includeSecret = false) {
-    const stored = readStoredTelegramConfig();
-    const effectiveToken = stored.botToken || (process.env.TG_BOT_TOKEN || '').trim();
-    const effectiveChatId = stored.chatId || (process.env.TG_CHAT_ID || '').trim();
-    const effectiveApiBase = normalizeApiBase(
-      stored.apiBase || process.env.TG_API_BASE || DEFAULT_TELEGRAM_CONFIG.apiBase
-    );
-
-    const publicView = {
-      enabled: stored.enabled,
-      hasBotToken: Boolean(effectiveToken),
-      botTokenMasked: maskBotToken(effectiveToken),
-      chatId: effectiveChatId,
-      apiBase: effectiveApiBase,
-      remindDaysBefore: stored.remindDaysBefore,
-      catchUpWindow: stored.catchUpWindow,
-      dailyCheckTime: stored.dailyCheckTime,
-      timezone: stored.timezone,
-      messageTemplate: stored.messageTemplate,
-    };
-
-    if (includeSecret) {
-      return {
-        ...publicView,
-        botToken: effectiveToken,
-      };
-    }
-    return publicView;
+    return formatTelegramConfig(getSetting('telegram', null), includeSecret);
   }
 
   function saveTelegramConfig(patch = {}) {
@@ -225,6 +245,68 @@ export function createDb(dbPath = process.env.DB_PATH || './data/renewals.db') {
 
     setSetting('telegram', next);
     return getTelegramConfig(false);
+  }
+
+  function getBootstrapSnapshot() {
+    const settingRows = raw
+      .prepare(
+        "SELECT key, value FROM settings WHERE key IN ('security', 'telegram', 'fx', 'appearance')"
+      )
+      .all();
+    const settingsMap = Object.create(null);
+    for (const row of settingRows) {
+      settingsMap[row.key] = parseSettingValue(row.value, null);
+    }
+
+    const rawCalendars = toPlainList(
+      raw.prepare('SELECT * FROM calendars ORDER BY sort_order ASC, created_at ASC').all()
+    );
+    const servers = toPlainList(
+      raw.prepare('SELECT * FROM servers ORDER BY next_renewal_date ASC, name ASC').all()
+    );
+
+    const totalByCal = new Map();
+    const activeByCal = new Map();
+    for (const srv of servers) {
+      totalByCal.set(srv.calendar_id, (totalByCal.get(srv.calendar_id) || 0) + 1);
+      if (srv.status === 'active') {
+        activeByCal.set(srv.calendar_id, (activeByCal.get(srv.calendar_id) || 0) + 1);
+      }
+    }
+
+    const calendars = rawCalendars.map((c) => ({
+      ...c,
+      server_count: totalByCal.get(c.id) || 0,
+      active_server_count: activeByCal.get(c.id) || 0,
+    }));
+
+    return {
+      calendars,
+      servers,
+      security: normalizeSecurityConfig(settingsMap.security),
+      fx: normalizeFxConfig(settingsMap.fx),
+      appearance: formatAppearanceConfig(settingsMap.appearance),
+      telegram: formatTelegramConfig(settingsMap.telegram, false),
+    };
+  }
+
+  function batchUpdateServerRenewalDates(updates = []) {
+    if (!Array.isArray(updates) || updates.length === 0) return 0;
+    const ts = nowIso();
+    const updateStmt = raw.prepare(
+      'UPDATE servers SET next_renewal_date = ?, updated_at = ? WHERE id = ?'
+    );
+    raw.exec('BEGIN IMMEDIATE');
+    try {
+      for (const item of updates) {
+        updateStmt.run(item.nextDate, ts, item.id);
+      }
+      raw.exec('COMMIT');
+      return updates.length;
+    } catch (err) {
+      raw.exec('ROLLBACK');
+      throw err;
+    }
   }
 
   function listCalendars() {
@@ -786,6 +868,8 @@ export function createDb(dbPath = process.env.DB_PATH || './data/renewals.db') {
     raw,
     close,
     ensureInitialized,
+    getBootstrapSnapshot,
+    batchUpdateServerRenewalDates,
     seedIfEmpty,
     resetDemo,
     clearAllData,

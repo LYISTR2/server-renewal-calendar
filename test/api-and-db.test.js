@@ -964,4 +964,81 @@ describe('API & SQLite integration tests', () => {
     });
     assert.equal(cleanIpLogin.status, 200);
   });
+
+  it('compresses static & API payloads with br/gzip, caches versioned assets immutably, and injects safe bootstrap into GET /', async () => {
+    const zlib = await import('node:zlib');
+
+    // 1. Versioned CSS returns Brotli compression and immutable Cache-Control
+    const brCss = await new Promise((resolve, reject) => {
+      const req = http.request(
+        {
+          hostname: '127.0.0.1',
+          port: srv.port,
+          method: 'GET',
+          path: '/css/swiss-default.css?v=20261228',
+          headers: { 'accept-encoding': 'gzip, deflate, br' },
+        },
+        (res) => {
+          const chunks = [];
+          res.on('data', (c) => chunks.push(c));
+          res.on('end', () =>
+            resolve({
+              status: res.statusCode,
+              headers: res.headers,
+              buf: Buffer.concat(chunks),
+            }),
+          );
+        },
+      );
+      req.on('error', reject);
+      req.end();
+    });
+    assert.equal(brCss.status, 200);
+    assert.equal(brCss.headers['content-encoding'], 'br');
+    assert.match(String(brCss.headers['cache-control'] || ''), /immutable/i);
+    const decodedCss = zlib.brotliDecompressSync(brCss.buf).toString('utf8');
+    assert.ok(decodedCss.includes('--bg-page'), 'brotli CSS must decompress cleanly');
+    assert.ok(brCss.buf.length < decodedCss.length / 3, 'brotli CSS should compress > 3x');
+
+    // 2. Unauthenticated GET / in private mode injects authRequired without leaking any server names
+    const unauthHtmlRes = await fetch(`${srv.baseUrl}/`);
+    assert.equal(unauthHtmlRes.status, 200);
+    assert.match(String(unauthHtmlRes.headers.get('cache-control') || ''), /private,\s*no-store/i);
+    const unauthHtml = await unauthHtmlRes.text();
+    const unauthMatch = /<script id="__srcal_bootstrap__" type="application\/json">([\s\S]*?)<\/script>/.exec(
+      unauthHtml,
+    );
+    assert.ok(unauthMatch, 'GET / must include injected bootstrap JSON tag');
+    const unauthBoot = JSON.parse(unauthMatch[1]);
+    assert.equal(unauthBoot.authRequired, true);
+    assert.equal(unauthBoot.data, undefined);
+    assert.ok(!unauthHtml.includes('Tokyo-01'), 'private unauthenticated HTML must never leak server data');
+
+    // 3. Authenticated GET / injects live bootstrap data and safely escapes </script> to prevent XSS
+    const cals = (await reqJson(srv.baseUrl, 'GET', '/api/calendars')).json.calendars;
+    await reqJson(srv.baseUrl, 'POST', '/api/servers', {
+      calendar_id: cals[0].id,
+      name: 'Node </script><img src=x>',
+      amount: 10,
+      currency: 'USD',
+      billing_cycle: 'monthly',
+      next_renewal_date: '2026-03-20',
+    });
+
+    const authedHtmlRes = await fetch(`${srv.baseUrl}/`, {
+      headers: { cookie: defaultAuthCookie },
+    });
+    assert.equal(authedHtmlRes.status, 200);
+    assert.match(String(authedHtmlRes.headers.get('cache-control') || ''), /private,\s*no-store/i);
+    const authedHtml = await authedHtmlRes.text();
+    assert.ok(!authedHtml.includes('Node </script>'), 'injected JSON must escape </script> tags');
+    const authedMatch = /<script id="__srcal_bootstrap__" type="application\/json">([\s\S]*?)<\/script>/.exec(
+      authedHtml,
+    );
+    assert.ok(authedMatch, 'authenticated GET / must embed bootstrap JSON');
+    const authedBoot = JSON.parse(authedMatch[1]);
+    assert.equal(authedBoot.ok, true);
+    assert.equal(authedBoot.auth.authenticated, true);
+    assert.ok(authedBoot.data.servers.some((s) => s.name === 'Node </script><img src=x>'));
+  });
 });

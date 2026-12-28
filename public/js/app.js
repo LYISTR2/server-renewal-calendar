@@ -1,8 +1,9 @@
 /**
  * Server Renewal Calendar — Application Bootstrap & Interaction Orchestrator
+ * Optimized for 1-RTT instant hydration, lazy-loaded modals/drawers, and 0ms local month/tab switching.
  */
 
-import { api } from './api-client.js';
+import { api } from './api-client.js?v=20261228';
 import {
   state,
   saveActiveCalendarId,
@@ -11,26 +12,104 @@ import {
   isReadOnlyMode,
   applyStylesToDom,
   showToast
-} from './state.js';
+} from './state.js?v=20261228';
 import {
   renderCalendarAll,
   renderCalendarGrid,
   renderMobileAgenda,
   bindCalendarInteractions
-} from './calendar-view.js';
-import {
-  initDrawers,
-  openServerModal,
-  openCalendarModal,
-  openDayModal,
-  openCssDrawer,
-  openTelegramDrawer,
-  openAnalyticsDrawer,
-  renderAnalyticsDrawer,
-  closeOverlay,
-  closeAllOverlays,
-  hasOpenOverlay
-} from './drawers.js';
+} from './calendar-view.js?v=20261228';
+
+const OVERLAY_IDS = [
+  'modal-server',
+  'modal-calendar',
+  'modal-day',
+  'drawer-css',
+  'drawer-telegram',
+  'drawer-analytics'
+];
+
+let drawersModule = null;
+let drawersPromise = null;
+let mathModule = null;
+let mathPromise = null;
+let hasHydratedSnapshot = false;
+
+function closeOverlayLocal(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const wasOpen = !el.hidden;
+  el.hidden = true;
+  if (id === 'drawer-css') {
+    document.getElementById('app-shell')?.classList.remove('is-css-studio-open');
+    if (wasOpen) {
+      applyStylesToDom({ persistCache: false });
+    }
+  }
+}
+
+function closeAllOverlaysLocal() {
+  for (const id of OVERLAY_IDS) {
+    closeOverlayLocal(id);
+  }
+}
+
+function hasOpenOverlayLocal() {
+  return OVERLAY_IDS.some((id) => {
+    const el = document.getElementById(id);
+    return el && !el.hidden;
+  });
+}
+
+async function ensureDrawers() {
+  if (drawersModule) return drawersModule;
+  if (!drawersPromise) {
+    drawersPromise = import('./drawers.js?v=20261228')
+      .then((mod) => {
+        mod.initDrawers({
+          onRefreshAll: refreshAll,
+          onSelectCalendar: selectCalendar,
+          onRequestAdminLogin: () => showAuthOverlay(),
+          onAuthStateChanged: () => syncAuthUi()
+        });
+        drawersModule = mod;
+        return mod;
+      })
+      .catch((err) => {
+        drawersPromise = null;
+        throw err;
+      });
+  }
+  return drawersPromise;
+}
+
+async function ensureMath() {
+  if (mathModule) return mathModule;
+  if (!mathPromise) {
+    mathPromise = import('./renewal-math.js?v=20261228')
+      .then((mod) => {
+        mathModule = mod;
+        return mod;
+      })
+      .catch((err) => {
+        mathPromise = null;
+        throw err;
+      });
+  }
+  return mathPromise;
+}
+
+function scheduleIdlePrefetch() {
+  const prefetch = () => {
+    void ensureMath().catch(() => {});
+    void ensureDrawers().catch(() => {});
+  };
+  if (typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(prefetch, { timeout: 1200 });
+  } else {
+    window.setTimeout(prefetch, 600);
+  }
+}
 
 function isTypingTarget(target) {
   if (!target) return false;
@@ -105,9 +184,15 @@ function setAuthError(message) {
 }
 
 function showAuthOverlay(errorMessage = '') {
-  closeAllOverlays();
+  closeAllOverlaysLocal();
   const isSetup = Boolean(state.auth.setupRequired);
   const isPublicReadOnly = state.auth.accessMode === 'public_readonly' && !isSetup;
+
+  if (!isPublicReadOnly) {
+    document.documentElement.classList.add('srcal-auth-locked');
+  } else {
+    document.documentElement.classList.remove('srcal-auth-locked');
+  }
 
   const overlay = document.getElementById('auth-overlay');
   const eyebrow = document.getElementById('auth-overlay-eyebrow');
@@ -192,6 +277,47 @@ function hideAuthOverlay() {
   if (pwInput) pwInput.value = '';
   if (confirmInput) confirmInput.value = '';
   if (overlay) overlay.hidden = true;
+  document.documentElement.classList.remove('srcal-auth-locked');
+}
+
+function renderOpenAnalyticsIfLoaded() {
+  const analyticsEl = document.getElementById('drawer-analytics');
+  if (analyticsEl && !analyticsEl.hidden && drawersModule) {
+    drawersModule.renderAnalyticsDrawer();
+  }
+}
+
+function applyBootstrapPayload(data) {
+  if (data.auth) {
+    applyAuthStatus(data.auth);
+  }
+  hydrateFromBootstrap(data);
+  hasHydratedSnapshot = true;
+  document.documentElement.classList.remove('srcal-auth-locked');
+  syncAuthUi();
+  applyStylesToDom({ persistCache: true });
+  renderCalendarAll();
+  renderOpenAnalyticsIfLoaded();
+}
+
+function handleAuthError(err) {
+  if (err?.data?.auth) {
+    applyAuthStatus(err.data.auth);
+  } else {
+    if (err?.data?.setupRequired !== undefined) {
+      state.auth.setupRequired = Boolean(err.data.setupRequired);
+    }
+    if (err?.data?.accessMode) {
+      state.auth.accessMode =
+        err.data.accessMode === 'public_readonly' ? 'public_readonly' : 'private';
+    }
+    if (err?.data?.passwordSource) {
+      state.auth.passwordSource = err.data.passwordSource;
+    }
+    state.auth.authenticated = false;
+    syncAuthUi();
+  }
+  showAuthOverlay();
 }
 
 async function refreshAll({ useServerDefaultMonth = false } = {}) {
@@ -204,30 +330,63 @@ async function refreshAll({ useServerDefaultMonth = false } = {}) {
           calendarId: state.activeCalendarId
         };
     const data = await api.getBootstrap(query);
-    hydrateFromBootstrap(data);
-    syncAuthUi();
-    applyStylesToDom({ persistCache: true });
-    renderCalendarAll();
-
-    const analyticsEl = document.getElementById('drawer-analytics');
-    if (analyticsEl && !analyticsEl.hidden) {
-      renderAnalyticsDrawer();
-    }
+    applyBootstrapPayload(data);
   } catch (err) {
     if (err.status === 401 || err.authRequired) {
-      if (err.data?.setupRequired) {
-        state.auth.setupRequired = true;
-      }
-      state.auth.authenticated = false;
-      syncAuthUi();
-      showAuthOverlay();
+      handleAuthError(err);
       return;
     }
     showToast(`加载数据失败: ${err.message}`, 'error');
   }
 }
 
+async function recomputeLocalCalendarView() {
+  const math = await ensureMath();
+  const calendarId = state.activeCalendarId || 'all';
+  const scopedServers =
+    calendarId === 'all'
+      ? state.servers
+      : state.servers.filter((srv) => srv.calendar_id === calendarId);
+  const scopedCalendars =
+    calendarId === 'all'
+      ? state.calendars
+      : state.calendars.filter((cal) => cal.id === calendarId);
+
+  const remindDaysBefore = state.telegram?.remindDaysBefore ?? 2;
+  state.eventsByDate = math.buildEventsByDate({
+    servers: scopedServers,
+    calendars: state.calendars,
+    year: state.year,
+    month: state.month,
+    fxConfig: state.fx,
+    todayYmd: state.today,
+    remindDaysBefore
+  });
+  state.summary = math.computeSummary({
+    servers: scopedServers,
+    calendars: scopedCalendars,
+    year: state.year,
+    month: state.month,
+    fxConfig: state.fx,
+    todayYmd: state.today,
+    remindDaysBefore
+  });
+
+  applyStylesToDom({ persistCache: false });
+  renderCalendarAll();
+  renderOpenAnalyticsIfLoaded();
+}
+
 async function refreshCalendarViewOnly() {
+  if (hasHydratedSnapshot) {
+    try {
+      await recomputeLocalCalendarView();
+      return;
+    } catch {
+      // Fall back to server endpoint if client math module fails to load
+    }
+  }
+
   try {
     const data = await api.getCalendarView({
       year: state.year,
@@ -237,19 +396,10 @@ async function refreshCalendarViewOnly() {
     hydrateFromCalendarView(data);
     applyStylesToDom({ persistCache: false });
     renderCalendarAll();
-
-    const analyticsEl = document.getElementById('drawer-analytics');
-    if (analyticsEl && !analyticsEl.hidden) {
-      renderAnalyticsDrawer();
-    }
+    renderOpenAnalyticsIfLoaded();
   } catch (err) {
     if (err.status === 401 || err.authRequired) {
-      if (err.data?.setupRequired) {
-        state.auth.setupRequired = true;
-      }
-      state.auth.authenticated = false;
-      syncAuthUi();
-      showAuthOverlay();
+      handleAuthError(err);
       return;
     }
     showToast(`刷新日历视图失败: ${err.message}`, 'error');
@@ -283,7 +433,8 @@ async function selectCalendar(calendarId) {
 
   await refreshCalendarViewOnly();
   if (cssOpen && !isReadOnlyMode()) {
-    openCssDrawer({ initialScope: state.cssDraft.scope });
+    const mod = await ensureDrawers();
+    await mod.openCssDrawer({ initialScope: state.cssDraft.scope });
   }
 }
 
@@ -292,41 +443,51 @@ function bindTopControls() {
   document.getElementById('btn-next-month')?.addEventListener('click', () => changeMonth(1));
   document.getElementById('btn-today')?.addEventListener('click', () => jumpToToday());
 
-  document.getElementById('btn-add-server')?.addEventListener('click', () => {
-    openServerModal();
+  document.getElementById('btn-add-server')?.addEventListener('click', async () => {
+    const mod = await ensureDrawers();
+    mod.openServerModal();
   });
 
-  document.getElementById('btn-add-calendar')?.addEventListener('click', () => {
-    openCalendarModal(null);
+  document.getElementById('btn-add-calendar')?.addEventListener('click', async () => {
+    const mod = await ensureDrawers();
+    mod.openCalendarModal(null);
   });
 
-  document.getElementById('btn-open-analytics')?.addEventListener('click', () => {
-    openAnalyticsDrawer();
+  document.getElementById('btn-open-analytics')?.addEventListener('click', async () => {
+    const mod = await ensureDrawers();
+    mod.openAnalyticsDrawer();
   });
 
-  document.getElementById('btn-open-security')?.addEventListener('click', () => {
-    openAnalyticsDrawer({ scrollToSecurity: true });
+  document.getElementById('btn-open-security')?.addEventListener('click', async () => {
+    const mod = await ensureDrawers();
+    mod.openAnalyticsDrawer({ scrollToSecurity: true });
   });
 
   const kpiBar = document.getElementById('kpi-bar');
-  kpiBar?.addEventListener('click', () => openAnalyticsDrawer());
-  kpiBar?.addEventListener('keydown', (e) => {
+  kpiBar?.addEventListener('click', async () => {
+    const mod = await ensureDrawers();
+    mod.openAnalyticsDrawer();
+  });
+  kpiBar?.addEventListener('keydown', async (e) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
-      openAnalyticsDrawer();
+      const mod = await ensureDrawers();
+      mod.openAnalyticsDrawer();
     }
   });
 
-  document.getElementById('btn-open-telegram')?.addEventListener('click', () => {
-    openTelegramDrawer();
+  document.getElementById('btn-open-telegram')?.addEventListener('click', async () => {
+    const mod = await ensureDrawers();
+    await mod.openTelegramDrawer();
   });
 
-  document.getElementById('btn-open-css')?.addEventListener('click', () => {
+  document.getElementById('btn-open-css')?.addEventListener('click', async () => {
     const drawer = document.getElementById('drawer-css');
     if (drawer && !drawer.hidden) {
-      closeOverlay('drawer-css');
+      closeOverlayLocal('drawer-css');
     } else {
-      openCssDrawer({ initialScope: 'global' });
+      const mod = await ensureDrawers();
+      await mod.openCssDrawer({ initialScope: 'global' });
     }
   });
 
@@ -381,12 +542,13 @@ function bindTopControls() {
       syncAuthUi();
     }
 
-    closeAllOverlays();
+    closeAllOverlaysLocal();
 
     if (!state.auth.setupRequired && state.auth.accessMode === 'public_readonly') {
       await refreshAll({ useServerDefaultMonth: false });
       showToast('已退出管理员模式，当前为访客只读视图');
     } else {
+      hasHydratedSnapshot = false;
       state.calendars = [];
       state.servers = [];
       state.eventsByDate = {};
@@ -445,12 +607,14 @@ function bindAuthControls() {
         applyAuthStatus(res);
         hideAuthOverlay();
         await refreshAll({ useServerDefaultMonth: true });
+        scheduleIdlePrefetch();
         showToast('管理员密码初始化完成，已进入管理模式', 'success');
       } else {
         const res = await api.login(password);
         applyAuthStatus(res);
         hideAuthOverlay();
-        await refreshAll({ useServerDefaultMonth: false });
+        await refreshAll({ useServerDefaultMonth: !hasHydratedSnapshot });
+        scheduleIdlePrefetch();
         showToast('验证通过，已解锁管理员编辑权限', 'success');
       }
     } catch (err) {
@@ -496,9 +660,9 @@ function bindKeyboardShortcuts() {
     }
 
     if (e.key === 'Escape') {
-      if (hasOpenOverlay()) {
+      if (hasOpenOverlayLocal()) {
         e.preventDefault();
-        closeAllOverlays();
+        closeAllOverlaysLocal();
       }
       return;
     }
@@ -536,9 +700,44 @@ function bindKeyboardShortcuts() {
       }
     } else if ((e.key === 'n' || e.key === 'N') && !isReadOnlyMode()) {
       e.preventDefault();
-      openServerModal();
+      ensureDrawers().then((mod) => mod.openServerModal()).catch(() => {});
     }
   });
+}
+
+function readInjectedBootstrap() {
+  if (window.__SRCAL_BOOTSTRAP__ && typeof window.__SRCAL_BOOTSTRAP__ === 'object') {
+    const val = window.__SRCAL_BOOTSTRAP__;
+    delete window.__SRCAL_BOOTSTRAP__;
+    return val;
+  }
+  const el = document.getElementById('__srcal_bootstrap__');
+  if (!el || !el.textContent) return null;
+  try {
+    return JSON.parse(el.textContent);
+  } catch {
+    return null;
+  }
+}
+
+async function consumeEarlyBootResponse() {
+  const pending = window.__SRCAL_EARLY_BOOT__;
+  if (!pending) return null;
+  delete window.__SRCAL_EARLY_BOOT__;
+  try {
+    const res = await pending;
+    if (!res) return null;
+    const text = await res.text();
+    let data = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      data = null;
+    }
+    return { ok: res.ok, status: res.status, data };
+  } catch {
+    return null;
+  }
 }
 
 async function boot() {
@@ -548,42 +747,75 @@ async function boot() {
 
   bindCalendarInteractions({
     onSelectCalendar: (calId) => selectCalendar(calId),
-    onEditCalendar: (calId) => openCalendarModal(calId),
-    onAddServerOnDate: (ymd) => openServerModal({ defaultDate: ymd }),
-    onEditServer: (serverId) => openServerModal({ serverId }),
-    onOpenDayDetail: (ymd) => openDayModal(ymd)
+    onEditCalendar: async (calId) => {
+      const mod = await ensureDrawers();
+      mod.openCalendarModal(calId);
+    },
+    onAddServerOnDate: async (ymd) => {
+      const mod = await ensureDrawers();
+      mod.openServerModal({ defaultDate: ymd });
+    },
+    onEditServer: async (serverId) => {
+      const mod = await ensureDrawers();
+      mod.openServerModal({ serverId });
+    },
+    onOpenDayDetail: async (ymd) => {
+      const mod = await ensureDrawers();
+      mod.openDayModal(ymd);
+    }
   });
 
-  initDrawers({
-    onRefreshAll: refreshAll,
-    onSelectCalendar: selectCalendar,
-    onRequestAdminLogin: () => showAuthOverlay(),
-    onAuthStateChanged: () => syncAuthUi()
-  });
+  // Fast Path 1: 0-API-call hydration directly from server/Worker HTML-injected bootstrap
+  const injected = readInjectedBootstrap();
+  if (injected) {
+    if (injected.auth) {
+      applyAuthStatus(injected.auth);
+    }
 
-  try {
-    const authStatus = await api.getAuthStatus();
-    applyAuthStatus(authStatus);
-
-    if (state.auth.setupRequired) {
+    if (injected.authRequired || !injected.ok || !injected.data) {
       showAuthOverlay();
       return;
     }
 
-    if (!state.auth.authenticated && state.auth.accessMode !== 'public_readonly') {
-      showAuthOverlay();
+    const desiredCalId = state.activeCalendarId;
+    applyBootstrapPayload(injected.data);
+
+    // If localStorage had a specific calendar tab before cookie synced, reconcile locally in 0ms
+    if (
+      desiredCalId &&
+      desiredCalId !== 'all' &&
+      desiredCalId !== injected.data.calendarId &&
+      state.calendars.some((c) => c.id === desiredCalId)
+    ) {
+      saveActiveCalendarId(desiredCalId);
+      await refreshCalendarViewOnly();
+    } else if (state.activeCalendarId) {
+      saveActiveCalendarId(state.activeCalendarId);
+    }
+
+    scheduleIdlePrefetch();
+    return;
+  }
+
+  // Fast Path 2: Consume early parallel /api/bootstrap fetch kicked off in <head> (1 request, no /api/auth/status hop)
+  const early = await consumeEarlyBootResponse();
+  if (early) {
+    if (early.ok && early.data) {
+      applyBootstrapPayload(early.data);
+      scheduleIdlePrefetch();
       return;
     }
-  } catch (err) {
-    if (err.status === 401 || err.authRequired) {
-      state.auth.authenticated = false;
-      syncAuthUi();
-      showAuthOverlay();
+    if (early.status === 401) {
+      handleAuthError({ status: 401, authRequired: true, data: early.data });
       return;
     }
   }
 
+  // Fallback Path: Single /api/bootstrap request (carries auth state on both 200 and 401)
   await refreshAll({ useServerDefaultMonth: true });
+  if (hasHydratedSnapshot) {
+    scheduleIdlePrefetch();
+  }
 }
 
 boot();
